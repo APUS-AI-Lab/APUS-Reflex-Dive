@@ -513,7 +513,8 @@ def test_menu_cli_install_preserves_user_files_and_unrelated_links(local_cli, li
 
 @pytest.mark.parametrize("slot", ["remote", "planner"])
 @pytest.mark.parametrize("destination", ["https://b.invalid", "http://a.invalid", "https://a.invalid:8443"])
-def test_config_set_cannot_forward_a_key_to_another_origin(home, slot, destination, capsys):
+@pytest.mark.parametrize("reuse", [False, True])
+def test_config_set_requires_an_explicit_key_for_another_origin(home, slot, destination, reuse, capsys):
     config.save_config(
         config.Config(
             reflex_url="https://a.invalid/v1",
@@ -526,7 +527,8 @@ def test_config_set_cannot_forward_a_key_to_another_origin(home, slot, destinati
     command = ["config", "set", "--" + slot + "-url", destination]
     assert cli.main(command) == 1
     assert "fixture" not in capsys.readouterr().err and home.read_bytes() == previous
-    assert cli.main([*command, "--" + slot + "-key", "new-fixture"]) == 0
+    previous_key = "old-decision-fixture" if slot == "remote" else "old-planner-fixture"
+    assert cli.main([*command, "--" + slot + "-key", previous_key if reuse else "new-fixture"]) == 0
     assert cli.main(["config", "set", "--" + slot + "-url", destination + "/new/path"]) == 0
     assert (
         cli.main(["config", "set", "--" + slot + "-url", "https://c.invalid", "--" + slot + "-key", ""]) == 0
