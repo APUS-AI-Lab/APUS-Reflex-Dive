@@ -57,16 +57,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func startBackend(using python: String) {
-        var env = ProcessInfo.processInfo.environment
-        if let cur = env["PYTHONPATH"], !cur.isEmpty {
-            env["PYTHONPATH"] = "\(resDirPath):\(cur)"
-        } else {
-            env["PYTHONPATH"] = resDirPath
-        }
+        let env = bundledPythonEnvironment(source: resDirPath)
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: python)
         proc.arguments = [
-            "-m", "reflexdive", "ui",
+            "-B", "-P", "-m", "reflexdive", "ui",
             "--port", String(port),
             "--token", token,
             "--no-browser"
@@ -280,6 +275,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+// Child recipes must also leave the signed application read-only.
+func bundledPythonEnvironment(source: String) -> [String: String] {
+    var env = ProcessInfo.processInfo.environment
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONSAFEPATH"] = "1"
+    env["PYTHONPATH"] = source + ((env["PYTHONPATH"].map { ":\($0)" }) ?? "")
+    return env
+}
+
 func effectiveHomeDir() -> URL {
     if let envHome = ProcessInfo.processInfo.environment["HOME"], !envHome.isEmpty {
         return URL(fileURLWithPath: envHome)
@@ -331,25 +335,12 @@ func runFirstTimeBootstrap(resDir: URL, onStatus: @escaping (String) -> Void) ->
     let installRoot = home.appendingPathComponent(".local/share/apus-reflex-dive")
     let pyPath = installRoot.appendingPathComponent(".venv/bin/python").path
 
-    do {
-        onStatus("步骤 1/3：正在部署应用文件到 ~/.local/share/apus-reflex-dive ...")
-        try fm.createDirectory(at: installRoot, withIntermediateDirectories: true)
-        for item in ["reflexdive", "recipes", "scripts", "pyproject.toml", "README.md"] {
-            let src = resDir.appendingPathComponent(item)
-            guard fm.fileExists(atPath: src.path) else { continue }
-            let dst = installRoot.appendingPathComponent(item)
-            if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
-            try fm.copyItem(at: src, to: dst)
-        }
-    } catch {
-        return .failure(BootstrapError(message: "复制运行文件失败：\(error.localizedDescription)"))
-    }
-
-    onStatus("步骤 2/3：正在通过 uv 自动安装 Python 3.13 与本地语音运行时...")
-    let installer = installRoot.appendingPathComponent("scripts/install.sh").path
+    onStatus("步骤 1/3：正在准备 APUS Reflex Dive 运行环境...")
+    let installer = resDir.appendingPathComponent("scripts/install.sh").path
+    onStatus("步骤 2/3：正在通过 uv 安装本地 Python 运行环境...")
     let proc = Process()
     proc.executableURL = URL(fileURLWithPath: "/bin/bash")
-    proc.arguments = [installer, "--dir", installRoot.path, "--backend", "auto"]
+    proc.arguments = [installer, "--from-bundle"]
     var env = ProcessInfo.processInfo.environment
     let defaultPath = "\(home.path)/.local/bin:\(home.path)/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     if let cur = env["PATH"], !cur.isEmpty {
@@ -364,12 +355,13 @@ func runFirstTimeBootstrap(resDir: URL, onStatus: @escaping (String) -> Void) ->
     proc.standardError = pipe
     do {
         try proc.run()
-        proc.waitUntilExit()
     } catch {
         return .failure(BootstrapError(message: "启动初始化脚本失败：\(error.localizedDescription)"))
     }
 
+    // Drain while the installer runs so verbose dependency output cannot fill the pipe.
     let outData = pipe.fileHandleForReading.readDataToEndOfFile()
+    proc.waitUntilExit()
     let outText = String(data: outData, encoding: .utf8) ?? ""
 
     if proc.terminationStatus != 0 || !fm.isExecutableFile(atPath: pyPath) {
@@ -405,11 +397,11 @@ if args.first == "--cli" {
         fputs("APUS Reflex Dive runtime not installed yet. Launch APUS Reflex Dive.app once to auto-initialize.\n", stderr)
         exit(1)
     }
-    var env = ProcessInfo.processInfo.environment
-    env["PYTHONPATH"] = resDir.path + ((env["PYTHONPATH"].map { ":\($0)" }) ?? "")
+    let env = bundledPythonEnvironment(source: resDir.path)
     let child = Process()
     child.executableURL = URL(fileURLWithPath: py)
-    child.arguments = ["-m", "reflexdive"] + Array(args.dropFirst())
+    // Keep the signed resources immutable and a stale working directory off sys.path.
+    child.arguments = ["-B", "-P", "-m", "reflexdive"] + Array(args.dropFirst())
     child.environment = env
     try child.run()
     child.waitUntilExit()

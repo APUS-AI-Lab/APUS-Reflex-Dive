@@ -13,6 +13,7 @@ INSTALL_DIR=""
 WITH_MLX=0
 WITH_VOICE=0
 WITH_APP=0
+FROM_BUNDLE=0
 REMOTE_URL=""
 REMOTE_MODEL=""
 REMOTE_KEY=""
@@ -26,6 +27,7 @@ while [[ $# -gt 0 ]]; do
     --mlx) WITH_MLX=1; shift ;;
     --voice) WITH_VOICE=1; shift ;;
     --with-app) WITH_APP=1; shift ;;
+    --from-bundle) FROM_BUNDLE=1; shift ;;
     --dir) INSTALL_DIR="$2"; shift 2 ;;
     --backend) BACKEND="$2"; shift 2 ;;
     --planner) PLANNER="$2"; shift 2 ;;
@@ -66,7 +68,13 @@ fi
 
 # 2. Resolve source directory (use current repo if present, else clone)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-if [[ -n "$INSTALL_DIR" ]]; then
+if [[ "$FROM_BUNDLE" -eq 1 ]]; then
+  if [[ -n "$INSTALL_DIR" || "$WITH_APP" -eq 1 ]]; then
+    echo "Bundle setup cannot be combined with --dir or --with-app." >&2
+    exit 2
+  fi
+  APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+elif [[ -n "$INSTALL_DIR" ]]; then
   APP_DIR="$INSTALL_DIR"
 elif [[ -f "$SCRIPT_DIR/../pyproject.toml" ]] && grep -q 'name = "apus-reflex-dive"' "$SCRIPT_DIR/../pyproject.toml" 2>/dev/null; then
   APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -74,10 +82,38 @@ else
   APP_DIR="$HOME/.local/share/apus-reflex-dive"
 fi
 
-if [[ ! -f "$APP_DIR/pyproject.toml" ]]; then
+if [[ "$FROM_BUNDLE" -eq 0 && ! -f "$APP_DIR/pyproject.toml" ]]; then
   echo "==> Cloning APUS-Reflex-Dive into $APP_DIR..."
   mkdir -p "$(dirname "$APP_DIR")"
   git clone --depth 1 "$REPO_URL" "$APP_DIR"
+fi
+
+APP_DIR="$(cd "$APP_DIR" && pwd -P)"
+if ! grep -Eq '^[[:space:]]*name[[:space:]]*=[[:space:]]*"apus-reflex-dive"' "$APP_DIR/pyproject.toml"; then
+  echo "Expected an APUS Reflex Dive checkout in $APP_DIR." >&2
+  exit 1
+fi
+CLI_PATH="$HOME/.local/bin/rdive"
+if [[ -e "$CLI_PATH" && ! -L "$CLI_PATH" ]]; then
+  echo "Refusing to replace a non-symlink at $CLI_PATH. Use $APP_DIR/.venv/bin/rdive directly." >&2
+  exit 1
+fi
+
+# The Swift bootstrap and DMG installer share a stable venv and separate source snapshots.
+# Never merge modules into an earlier checkout or replace custom recipes and settings.
+RUNTIME="$APP_DIR"
+if [[ "$FROM_BUNDLE" -eq 1 ]]; then
+  RUNTIME="$HOME/.local/share/apus-reflex-dive"
+  if [[ -L "$RUNTIME" || -L "$RUNTIME/.venv" ]]; then
+    echo "Refusing to update a linked runtime at $RUNTIME." >&2
+    exit 1
+  fi
+  mkdir -p "$RUNTIME"
+  SNAPSHOT="$(mktemp -d "$RUNTIME/source.XXXXXX")"
+  cp -R "$APP_DIR/reflexdive" "$APP_DIR/scripts" "$APP_DIR/pyproject.toml" "$APP_DIR/README.md" "$SNAPSHOT/"
+  if [[ -d "$APP_DIR/recipes" ]]; then cp -R "$APP_DIR/recipes" "$SNAPSHOT/"; fi
+  APP_DIR="$SNAPSHOT"
+  if [[ -z "$BACKEND" && ! -e "$HOME/.reflexdive/config.toml" ]]; then BACKEND=auto; fi
 fi
 
 # 3. Auto-detect installed local CLIs / Apple Silicon capabilities
@@ -90,31 +126,44 @@ if [[ ${#DETECTED[@]} -gt 0 ]]; then
   echo "==> Detected ready local engines: ${DETECTED[*]}"
 fi
 
-# 4. Sync lean Python 3.13 environment (voice & MLX are optional and installable on-demand inside the app)
-EXTRAS=()
+# 4. Install this checkout. Retain previously installed extras and keep uv.lock unchanged.
+# Positional arguments also work on macOS Bash 3.2 with nounset and no extras.
+PYTHON="$RUNTIME/.venv/bin/python"
+if [[ ! -x "$PYTHON" ]]; then
+  uv venv --python 3.13 "$RUNTIME/.venv"
+fi
+set -- uv pip install --python "$PYTHON" --editable "$APP_DIR"
 if [[ "$WITH_VOICE" -eq 1 ]]; then
   echo "==> Enabling offline Whisper Voice extra..."
-  EXTRAS+=(--extra voice)
+  set -- "$@" --extra voice
 fi
 if [[ "$WITH_MLX" -eq 1 ]]; then
   if [[ "$(uname -s)" == "Darwin" && "$(uname -m)" == "arm64" ]]; then
     echo "==> Enabling Apple Silicon Local MLX extra..."
-    EXTRAS+=(--extra mlx)
+    set -- "$@" --extra mlx
   else
     echo "WARN: --mlx requires Apple Silicon macOS (arm64); skipping MLX extra." >&2
   fi
 fi
 
 echo "==> Syncing Python runtime & dependencies in $APP_DIR..."
-uv sync --project "$APP_DIR" --python 3.13 "${EXTRAS[@]}"
+"$@"
+"$PYTHON" -I -c '
+from pathlib import Path
+import reflexdive, sys
+source = Path(reflexdive.__file__).resolve().parent
+if source != Path(sys.argv[1]) / "reflexdive":
+    sys.exit(f"Unexpected source location: {source}")
+print(f"==> Verified source: {source}")
+' "$APP_DIR"
 
 # 5. Link `rdive` CLI into ~/.local/bin
 mkdir -p "$HOME/.local/bin"
-ln -sf "$APP_DIR/.venv/bin/rdive" "$HOME/.local/bin/rdive"
+ln -sfn "$RUNTIME/.venv/bin/rdive" "$CLI_PATH"
 echo "==> Linked CLI: $HOME/.local/bin/rdive"
 
 # 6. Bootstrap & configure ~/.reflexdive/config.toml
-RDIVE="$APP_DIR/.venv/bin/rdive"
+RDIVE="$RUNTIME/.venv/bin/rdive"
 "$RDIVE" init >/dev/null
 
 CONFIG_ARGS=()
@@ -130,8 +179,6 @@ fi
 
 if [[ -n "$BACKEND" ]]; then
   "$RDIVE" config use "$BACKEND"
-elif [[ "$WITH_MLX" -eq 1 && -z "$REMOTE_URL" ]]; then
-  "$RDIVE" config use auto
 fi
 
 # 7. Optional native macOS Menu Bar app build
@@ -139,19 +186,26 @@ if [[ "$WITH_APP" -eq 1 && "$(uname -s)" == "Darwin" ]]; then
   echo "==> Building APUS Reflex Dive.app (Native Menu Bar Popover)..."
   bash "$APP_DIR/scripts/build_dmg.sh" --app-only
   mkdir -p "$HOME/Applications"
-  rm -rf "$HOME/Applications/APUS Reflex Dive.app"
-  cp -R "$APP_DIR/dist/APUS Reflex Dive.app" "$HOME/Applications/APUS Reflex Dive.app"
-  echo "==> Installed app: $HOME/Applications/APUS Reflex Dive.app"
+  DEST="$HOME/Applications/APUS Reflex Dive.app"
+  STAGE="$(mktemp -d "$HOME/Applications/.rdive-install.XXXXXX")"
+  cp -R "$APP_DIR/dist/APUS Reflex Dive.app" "$STAGE/"
+  if [[ -e "$DEST" || -L "$DEST" ]]; then
+    BACKUP="$(mktemp -d "$HOME/Applications/.rdive-previous.XXXXXX")"
+    mv "$DEST" "$BACKUP/"
+    echo "==> Previous app retained in $BACKUP"
+  fi
+  mv "$STAGE/APUS Reflex Dive.app" "$DEST"
+  rmdir "$STAGE"
+  echo "==> Installed app: $DEST"
 fi
 
 echo ""
-echo "==> Installation complete! Running diagnostics:"
-"$RDIVE" doctor || true
+echo "==> Installation complete. Run '$CLI_PATH doctor' to check the configured model and permissions."
 
 if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
   echo ""
   echo "TIP: Add ~/.local/bin to your shell PATH:"
-  echo '  echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.zshrc && source ~/.zshrc'
+  echo "  export PATH=\"$HOME/.local/bin:\$PATH\""
 fi
 
 echo ""

@@ -807,7 +807,7 @@
       { name: t("perm_whisper"), ok: Boolean(perms.local_whisper || vi.status === "installed"), pane: null, isVoice: true },
     ];
     const okCore = (perms.screen_recording ? 1 : 0) + (perms.accessibility ? 1 : 0);
-    $("permSummaryMeta").textContent = okCore === 2 ? t("perm_ready") : t("perm_pending", okCore);
+    $("permSummaryMeta").textContent = perms.checking ? t("perm_checking") : okCore === 2 ? t("perm_ready") : t("perm_pending", 2 - okCore);
     if ($("voiceInstallFeedback")) {
       $("voiceInstallFeedback").textContent = vi.status === "error" || vi.status === "installing" ? vi.detail || "" : "";
     }
@@ -819,7 +819,9 @@
       li.innerHTML = `<span></span><span class="pr"></span>`;
       li.querySelector("span:first-child").textContent = r.name;
       const right = li.querySelector(".pr");
-      if (r.ok) {
+      if (perms.checking && r.pane) {
+        right.textContent = t("perm_checking");
+      } else if (r.ok) {
         right.innerHTML = `<span class="badge-ok">${t("perm_ok")}</span>`;
       } else if (r.pane) {
         const b = document.createElement("button");

@@ -15,6 +15,8 @@
 
 ---
 
+[Quick start](#quick-start) · [从源码编译 / Local PR builds](#local-builds-for-every-pr) · [Model setup](#model-setup)
+
 ## Native macOS Menu Bar App
 
 Zero Electron bloat (~950 KB signed native Swift + WebKit Popover). Check any background scene like Apple Reminders, switch between **简体中文 / English / 日本語 / 한국어**, follow the built-in 6-step Spotlight Coachmark Tour, and install Offline Whisper Voice on demand.
@@ -72,34 +74,113 @@ Shareable YAML packs live in [`recipes/community/`](recipes/community/) and can 
 
 ## Quick Start
 
-### Option 1: macOS `.dmg` App (Zero Terminal Required)
+### Option 1 — macOS `.dmg` app
 Download `APUS-Reflex-Dive-0.1.0-arm64.dmg` from [GitHub Releases](https://github.com/APUS-AI-Lab/apus-reflex-skydive/releases):
 
 1. Drag **`APUS Reflex Dive.app`** into **`Applications`**.
 2. Open **APUS Reflex Dive** — on first launch, a native Apple setup window automatically initializes the lightweight local Python 3.13 runtime (`uv`) with zero terminal steps.
-3. Follow the 6-step **Spotlight Coachmark Tour** to pick your model (Local MLX / Ollama / BYOK Cloud) and click **Grant** in *Permissions & Voice* to register Screen Recording & Accessibility automatically.
+3. Choose a model and grant the permissions your workflow needs in **System Settings → Privacy & Security**. Screen Recording enables capture, Accessibility enables actions, and microphone access is optional.
 
-> **First-Launch Note (Ad-Hoc Signed Preview DMG)**: Public `v0.1.0` preview builds are ad-hoc signed while Apple Developer ID notarization is pending. If macOS Gatekeeper warns on first open, right-click the app → **Open**, or run once:
-> ```bash
-> xattr -cr "/Applications/APUS Reflex Dive.app"
-> ```
+Preview builds can be ad-hoc signed. Check the release origin and checksum. If Gatekeeper blocks a build, use a notarized release or build locally from reviewed source. Keep macOS security protections enabled.
 
-### Option 2: One-Click CLI Installer (`scripts/install.sh`)
+### Option 2 — Install the CLI from a checkout
+
+Choose one installer command after cloning. To test a PR without replacing your installed CLI or app, follow [Local builds for every PR](#local-builds-for-every-pr).
+
 ```bash
-# Lean fast install (recommended; Offline Voice installs on-demand inside the app)
-curl -LsSf https://raw.githubusercontent.com/APUS-AI-Lab/apus-reflex-skydive/main/scripts/install.sh | bash
-
-# Include Apple Silicon Local MLX VLM + native Menu Bar App
-./scripts/install.sh --mlx --with-app
-
-# Pre-install optional Offline Whisper Voice CLI support
-./scripts/install.sh --voice
-
-# Build your own signed .app & .dmg locally
-./scripts/build_dmg.sh
+git clone https://github.com/APUS-AI-Lab/apus-reflex-skydive.git
+cd apus-reflex-skydive
+./scripts/install.sh                # Install the current checkout and link ~/.local/bin/rdive
+./scripts/install.sh --voice        # Optional offline speech dependencies
+./scripts/install.sh --mlx --with-app  # Optional Apple Silicon MLX and ~/Applications app
 ```
 
+Run the installer again from the updated checkout to switch the CLI to that source. It preserves existing settings unless you supply configuration options. A previous app under `~/Applications` is retained in a hidden `.rdive-previous.*` folder. The DMG runtime installer stores each bundled source snapshot under `~/.local/share/apus-reflex-dive/`.
+
+## Local builds for every PR
+
+每个修复 PR 都应提供可复现的本地编译和验证记录。请在对应 PR 的独立工作目录执行，先核对提交号，再验证本地 CLI、wheel 和原生应用。下面的构建步骤无需覆盖已安装的应用或个人配置。
+
+Use macOS 14+, Xcode or Command Line Tools with `swiftc`, and [uv](https://docs.astral.sh/uv/getting-started/installation/). Use a fresh checkout of the PR commit. The example uses Python 3.13. The checked-in `uv.lock` includes optional voice and MLX dependencies. The default check installs the development dependencies only. Node.js is needed for the menu interaction tests. If Node is missing, pytest reports those as skipped.
+
+### One command from a reviewed checkout
+
+```bash
+./scripts/check_local_build.sh
+```
+
+脚本在当前目录建立 `.venv`，按锁文件安装开发依赖，核对代码来源，运行 Ruff 和 pytest，构建 wheel、App 和 DMG，并验证签名、打包内容和 SHA-256。结果位于 `dist/`。该命令使用本地临时签名，不上传公证、不替换系统里已安装的应用。
+
+To check a GitHub pull request, review its code first. Replace `123` with the PR number. A checkout runs code from that PR, so use a trusted revision.
+
+```bash
+git clone https://github.com/APUS-AI-Lab/apus-reflex-skydive.git
+cd apus-reflex-skydive
+PR=123
+git fetch origin "pull/$PR/head"
+git switch --detach FETCH_HEAD
+git rev-parse HEAD
+./scripts/check_local_build.sh
+```
+
+The following sections show how to run individual checks.
+
+### 1. Prepare and test the exact checkout
+
+```bash
+git rev-parse HEAD
+git status --short
+uv --version
+xcrun swiftc --version
+uv sync --locked --extra dev --inexact --python 3.13
+# Add --extra voice or --extra mlx for optional workflows.
+.venv/bin/python -I -c 'from pathlib import Path; import reflexdive; p = Path(reflexdive.__file__).resolve(); print(p); assert p.parent == Path.cwd().resolve() / "reflexdive"'
+.venv/bin/rdive --version
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/python -m pytest -q
+```
+
+To run the local web control center from the checkout, use `.venv/bin/rdive ui`. Press Ctrl+C in the terminal when finished. The desktop equivalent is the app built below.
+
+### 2. Build the Python wheel and macOS app
+
+```bash
+uv build --wheel --python .venv/bin/python
+VERSION="$(.venv/bin/python -I -c 'from importlib.metadata import version; print(version("apus-reflex-dive"))')"
+WHEEL="dist/apus_reflex_dive-${VERSION}-py3-none-any.whl"
+.venv/bin/python -m zipfile -t "$WHEEL"
+
+# For an app-only iteration, use ./scripts/build_dmg.sh --app-only.
+./scripts/build_dmg.sh
+APP="dist/APUS Reflex Dive.app"
+DMG="dist/APUS-Reflex-Dive-${VERSION}-$(uname -m).dmg"
+codesign --verify --deep --strict --verbose=2 "$APP"
+REFLEXDIVE_PYTHON="$PWD/.venv/bin/python" "$APP/Contents/MacOS/APUSReflexDive" --cli --version
+codesign --verify --deep --strict --verbose=2 "$APP"
+hdiutil verify "$DMG"
+shasum -a 256 "$WHEEL" "$DMG"
+```
+
+The native build compiles the Swift launcher, packages the Python source and web UI, and signs the app ad hoc by default. The first launch needs a Python runtime. The installer can download dependencies. The smoke test above pins the checkout interpreter, invokes the bundled CLI without opening a window, then checks that startup preserved the signature.
+
+For distribution, use a configured Developer ID via `APPLE_SIGN_IDENTITY`. Supplying `APPLE_NOTARY_PROFILE` also submits the DMG to Apple for notarization. Only set these variables for authorized releases. Local signature and disk-image checks do not establish notarization.
+
+### 3. Verify the upgrade and record evidence
+
+Quit any older menu-bar instance before testing the new bundle. To test an installed copy, compare the source file changed by your PR with the copy under `Contents/Resources/app/`, then launch that exact app. The following commands compare the CLI source and open the newly built app.
+
+```bash
+cmp reflexdive/cli.py "dist/APUS Reflex Dive.app/Contents/Resources/app/reflexdive/cli.py"
+command -v rdive || true
+REFLEXDIVE_PYTHON="$PWD/.venv/bin/python" "dist/APUS Reflex Dive.app/Contents/MacOS/APUSReflexDive"
+```
+
+An existing `rdive` on your PATH may still refer to another checkout. Use `.venv/bin/rdive` for local tests. For each PR, report the commit, host and interpreter versions, regression results, artifact checksums, signing mode and a real check of the changed workflow. Flag any checks you could not run. Keep credentials and private screen contents out of reports.
+
 ---
+
+<a id="model-setup"></a>
 
 ## Model & Engine Configuration (`~/.reflexdive/config.toml`)
 

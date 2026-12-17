@@ -7,27 +7,45 @@
 set -euo pipefail
 
 APP_ONLY=0
-if [[ "${1:-}" == "--app-only" ]]; then
+if [[ $# -eq 1 && "$1" == "--app-only" ]]; then
   APP_ONLY=1
+elif [[ $# -ne 0 ]]; then
+  echo "Usage: $0 [--app-only]" >&2
+  exit 2
 fi
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("'"$ROOT"'/pyproject.toml").read_text())["project"]["version"])')"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+PYTHON="$ROOT/.venv/bin/python"
+if [[ ! -x "$PYTHON" ]]; then
+  echo "Missing .venv. From the checkout, run uv venv --python 3.13 .venv and uv pip install --python .venv/bin/python -e '.[dev]'." >&2
+  exit 1
+fi
+VERSION="$("$PYTHON" -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' "$ROOT/pyproject.toml")"
 ARCH="$(uname -m)"
 APP_NAME="APUS Reflex Dive"
 DIST_DIR="$ROOT/dist"
-APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
 DMG_NAME="APUS-Reflex-Dive-${VERSION}-${ARCH}.dmg"
-DMG_PATH="$DIST_DIR/${DMG_NAME}"
+if [[ -L "$DIST_DIR" || -L "$DIST_DIR/$APP_NAME.app" || -L "$DIST_DIR/$DMG_NAME" ]]; then
+  echo "Refusing to replace a symlink in build outputs." >&2
+  exit 1
+fi
+if [[ "$APP_ONLY" -eq 0 && -n "${APPLE_NOTARY_PROFILE:-}" && "${APPLE_SIGN_IDENTITY:--}" == "-" ]]; then
+  echo "Notarization requires APPLE_SIGN_IDENTITY." >&2
+  exit 1
+fi
 
+# Prepare everything privately. A failed compile must not erase an earlier build.
 mkdir -p "$DIST_DIR"
-rm -rf "$APP_BUNDLE"
+BUILD_DIR="$(mktemp -d "$DIST_DIR/.rdive-build.XXXXXX")"
+trap 'rm -rf "$BUILD_DIR"' EXIT
+APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
+DMG_PATH="$BUILD_DIR/$DMG_NAME"
 
 echo "==> Building ${APP_NAME}.app (v${VERSION}, ${ARCH})..."
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/app"
 
 # 1. Generate native AppIcon.icns
-"$ROOT/.venv/bin/python" "$ROOT/scripts/make_icon.py" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+"$PYTHON" -I "$ROOT/scripts/make_icon.py" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
 # 2. Bundle Python source, community YAML recipes, & installer into Contents/Resources/app
 cp -R "$ROOT/reflexdive" "$APP_BUNDLE/Contents/Resources/app/reflexdive"
@@ -35,7 +53,7 @@ if [[ -d "$ROOT/recipes" ]]; then
   cp -R "$ROOT/recipes" "$APP_BUNDLE/Contents/Resources/app/recipes"
 fi
 cp "$ROOT/pyproject.toml" "$APP_BUNDLE/Contents/Resources/app/pyproject.toml"
-cp "$ROOT/README.md" "$APP_BUNDLE/Contents/Resources/app/README.md" 2>/dev/null || true
+cp "$ROOT/README.md" "$APP_BUNDLE/Contents/Resources/app/README.md"
 mkdir -p "$APP_BUNDLE/Contents/Resources/app/scripts"
 cp "$ROOT/scripts/install.sh" "$APP_BUNDLE/Contents/Resources/app/scripts/install.sh"
 cp "$ROOT/scripts/tunnel.sh" "$APP_BUNDLE/Contents/Resources/app/scripts/tunnel.sh"
@@ -93,19 +111,46 @@ PLIST
 SIGN_ID="${APPLE_SIGN_IDENTITY:--}"
 if [[ "$SIGN_ID" == "-" ]]; then
   /usr/bin/codesign --force --deep --sign - "$APP_BUNDLE"
-  echo "==> Built ad-hoc signed app bundle: $APP_BUNDLE"
+  echo "==> Using an ad-hoc signature for local testing."
 else
   /usr/bin/codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" "$APP_BUNDLE"
-  echo "==> Built Developer ID signed app bundle: $APP_BUNDLE"
+  echo "==> Signed with Developer ID."
 fi
+# Exercise the packaged entry point without opening a window, then verify the seal.
+CLI_VERSION="$(cd "$BUILD_DIR" && REFLEXDIVE_PYTHON="$PYTHON" "$APP_BUNDLE/Contents/MacOS/APUSReflexDive" --cli --version)"
+if [[ "$CLI_VERSION" != "rdive $VERSION" ]]; then
+  echo "Unexpected bundled CLI version: $CLI_VERSION" >&2
+  exit 1
+fi
+/usr/bin/codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
+DEST="$DIST_DIR/$APP_NAME.app"
+if [[ -e "$DEST" ]]; then
+  if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DEST/Contents/Info.plist" 2>/dev/null)" != ai.apus.reflexdive ]]; then
+    echo "Refusing to replace an unrelated path at $DEST." >&2
+    exit 1
+  fi
+  PREVIOUS="$BUILD_DIR/previous.app"
+  if ! /usr/bin/codesign --verify --deep --strict "$DEST" 2>/dev/null; then
+    PREVIOUS="$(mktemp -d "$DIST_DIR/.rdive-previous.XXXXXX")/$APP_NAME.app"
+    echo "==> Retaining modified previous bundle at $PREVIOUS"
+  fi
+  mv "$DEST" "$PREVIOUS"
+fi
+if ! mv "$APP_BUNDLE" "$DEST"; then
+  if [[ -n "${PREVIOUS:-}" ]]; then mv "$PREVIOUS" "$DEST"; fi
+  exit 1
+fi
+APP_BUNDLE="$DEST"
+echo "==> Verified app ready: $APP_BUNDLE"
 
 if [[ "$APP_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
 # 6. Assemble DMG staging folder (App + /Applications symlink + One-Click CLI Installer)
-STAGE_DIR="$(mktemp -d /tmp/rdive-dmg-stage-XXXXXX)"
-trap 'rm -rf "$STAGE_DIR"' EXIT
+STAGE_DIR="$BUILD_DIR/dmg"
+mkdir "$STAGE_DIR"
 
 cp -R "$APP_BUNDLE" "$STAGE_DIR/${APP_NAME}.app"
 ln -s /Applications "$STAGE_DIR/Applications"
@@ -115,19 +160,11 @@ cat > "$STAGE_DIR/Install-CLI-and-Runtime.command" <<'CMD'
 set -euo pipefail
 DMG_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_RES="$DMG_DIR/APUS Reflex Dive.app/Contents/Resources/app"
-INSTALL_ROOT="$HOME/.local/share/apus-reflex-dive"
+INSTALLER="$APP_RES/scripts/install.sh"
 
 echo "============================================================"
 echo "  APUS Reflex Dive — 一键安装向导 (One-Click Mac Setup)"
 echo "============================================================"
-mkdir -p "$INSTALL_ROOT"
-cp -R "$APP_RES/reflexdive" "$INSTALL_ROOT/"
-if [[ -d "$APP_RES/recipes" ]]; then
-  cp -R "$APP_RES/recipes" "$INSTALL_ROOT/"
-fi
-cp "$APP_RES/pyproject.toml" "$INSTALL_ROOT/"
-cp -R "$APP_RES/scripts" "$INSTALL_ROOT/"
-
 echo ""
 echo "请选择安装模式："
 echo "  [1] 普通推荐（快速安装 · 自动接入本机 Claude/Codex/Gemini CLI 或远程端点）"
@@ -138,15 +175,16 @@ read -r -p "请输入选项 [默认 1]: " choice
 
 case "${choice:-1}" in
   2)
-    bash "$INSTALL_ROOT/scripts/install.sh" --dir "$INSTALL_ROOT" --mlx --backend auto
+    bash "$INSTALLER" --from-bundle --mlx
     ;;
   3)
     read -r -p "远程 APUS-Reflex URL (例如 http://127.0.0.1:8100): " rurl
-    read -r -p "API Key (如无直接回车): " rkey
-    bash "$INSTALL_ROOT/scripts/install.sh" --dir "$INSTALL_ROOT" --backend remote --remote-url "${rurl:-http://127.0.0.1:8100}" --api-key "${rkey:-}"
+    read -rs -p "API Key (如无直接回车): " rkey
+    echo
+    bash "$INSTALLER" --from-bundle --backend remote --remote-url "${rurl:-http://127.0.0.1:8100}" --api-key "${rkey:-}"
     ;;
   *)
-    bash "$INSTALL_ROOT/scripts/install.sh" --dir "$INSTALL_ROOT" --backend auto
+    bash "$INSTALLER" --from-bundle
     ;;
 esac
 
@@ -162,7 +200,7 @@ APUS Reflex Dive v${VERSION} (${ARCH})
 
 1. Drag "APUS Reflex Dive.app" into the "Applications" folder.
 2. Double-click "Install-CLI-and-Runtime.command" once to install the local
-   Python runtime, Voice STT, optional Apple Silicon MLX backend, and the
+   Python runtime, optional Apple Silicon MLX backend, and the
    \`rdive\` terminal command.
 3. Open "APUS Reflex Dive" from Applications -> click "⚡Dive" in your menu bar
    to configure your Remote APUS-Reflex endpoint or Local Apple Silicon MLX model!
@@ -173,8 +211,7 @@ Permissions required (System Settings -> Privacy & Security):
   - Microphone (optional, for hands-free offline Voice Copilot)
 EOF
 
-rm -f "$DMG_PATH"
-echo "==> Packaging compressed disk image: $DMG_PATH ..."
+echo "==> Packaging compressed disk image: $DMG_NAME ..."
 /usr/bin/hdiutil create \
   -volname "$APP_NAME" \
   -srcfolder "$STAGE_DIR" \
@@ -193,4 +230,11 @@ if [[ -n "${APPLE_NOTARY_PROFILE:-}" ]]; then
   echo "==> Notarized and stapled DMG: $DMG_PATH"
 fi
 
-echo "==> DMG ready: $DMG_PATH ($(du -h "$DMG_PATH" | cut -f1))"
+/usr/bin/hdiutil verify "$DMG_PATH"
+if [[ "$SIGN_ID" != "-" ]]; then /usr/bin/codesign --verify --verbose=2 "$DMG_PATH"; fi
+if [[ -e "$DIST_DIR/$DMG_NAME" ]] && ! /usr/bin/hdiutil imageinfo "$DIST_DIR/$DMG_NAME" >/dev/null 2>&1; then
+  echo "Refusing to replace a non-disk-image at $DIST_DIR/$DMG_NAME." >&2
+  exit 1
+fi
+mv "$DMG_PATH" "$DIST_DIR/$DMG_NAME"
+echo "==> Verified DMG ready: $DIST_DIR/$DMG_NAME"

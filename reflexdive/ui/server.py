@@ -58,6 +58,15 @@ class UIRuntime:
 
     def __init__(self, *, auth_token: str | None = None):
         self.auth_token = auth_token
+        self._health_busy = False
+        self._permissions_ready = threading.Event()
+        self._permissions_busy = False
+        self._permission_cache: dict[str, bool | None] = {
+            "screen_recording": None,
+            "accessibility": None,
+            "apple_vision": None,
+        }
+        self._permissions_at = 0.0
         self._lock = threading.Lock()
         self._procs: dict[str, dict[str, Any]] = {}
         self._events: collections.deque[dict[str, Any]] = collections.deque(maxlen=40)
@@ -161,18 +170,68 @@ class UIRuntime:
             self._log_event("system", "cyan", "Stopped all recipes", ", ".join(names))
         return {"ok": True, "stopped": names}
 
+    def _permission_status(self) -> dict:
+        # A cold PyObjC import can take seconds. The UI may report "checking"
+        # while that happens. Actual access remains gated at each operation.
+        def probe():
+            screen = accessibility = vision = False
+            try:
+                screen = screen_recording_granted()
+                accessibility = ax_is_trusted()
+                import Vision  # noqa: F401
+
+                vision = True
+            except Exception:
+                vision = False
+            finally:
+                with self._lock:
+                    self._permission_cache = {
+                        "screen_recording": screen,
+                        "accessibility": accessibility,
+                        "apple_vision": vision,
+                    }
+                    self._permissions_at = time.monotonic()
+                    self._permissions_busy = False
+                    self._permissions_ready.set()
+
+        with self._lock:
+            if not self._permissions_busy and (
+                not self._permissions_ready.is_set() or time.monotonic() - self._permissions_at > 3
+            ):
+                self._permissions_busy = True
+                threading.Thread(target=probe, name="rdive-permissions", daemon=True).start()
+            return self._permission_cache | {"checking": not self._permissions_ready.is_set()}
+
     def get_status(self, *, check_health: bool = False) -> dict[str, Any]:
         cfg = load_config()
         now = time.monotonic()
-        if check_health or (now - float(self._last_health.get("checked_at", 0.0)) > 12.0):
-            client = make_client(cfg)
-            ok, models, ms = client.health()
-            self._last_health = {
-                "ok": ok,
-                "models": models,
-                "ms": round(ms, 1),
-                "checked_at": now,
-            }
+
+        # Status polling must not block pause/cancel or the first render on a model timeout.
+        def refresh_health():
+            try:
+                ok, models, ms = make_client(cfg).health()
+            except Exception:
+                ok, models, ms = False, [], 0
+            with self._lock:
+                self._last_health = {
+                    "ok": ok,
+                    "models": models,
+                    "ms": round(ms, 1),
+                    "checked_at": time.monotonic(),
+                }
+                self._health_busy = False
+
+        with self._lock:
+            start_health = not self._health_busy and (
+                check_health or now - self._last_health["checked_at"] > 12
+            )
+            if start_health:
+                self._health_busy = True
+        if start_health:
+            if check_health:
+                refresh_health()
+            else:
+                threading.Thread(target=refresh_health, daemon=True, name="rdive-health").start()
 
         prof = detect_apple_silicon_profile()
         stt_dir = find_local_model_dir(cfg.speech_model)
@@ -182,13 +241,6 @@ class UIRuntime:
             importlib.util.find_spec("onnx_asr") is not None
             and importlib.util.find_spec("sounddevice") is not None
         )
-        try:
-            import Vision  # noqa: F401
-
-            vision_ok = True
-        except Exception:
-            vision_ok = False
-
         with self._lock:
             self._prune_procs()
             events = list(self._events)
@@ -233,9 +285,7 @@ class UIRuntime:
                 "recommended_model": prof.recommended_model,
             },
             "permissions": {
-                "screen_recording": screen_recording_granted(),
-                "accessibility": ax_is_trusted(),
-                "apple_vision": vision_ok,
+                **self._permission_status(),
                 "voice_runtime": voice_runtime_ok,
                 "local_whisper": bool(voice_runtime_ok and stt_dir is not None),
                 "whisper_weights": stt_dir is not None,

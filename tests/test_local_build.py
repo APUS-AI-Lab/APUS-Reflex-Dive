@@ -1,0 +1,183 @@
+"""Run packaging guardrails with a temporary home and no network or Mac UI."""
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "APUS Reflex Dive.app"
+
+
+def executable(path, body):
+    path.parent.mkdir(exist_ok=True, parents=True)
+    path.write_text("#!/bin/bash\nset -eu\n" + body)
+    path.chmod(0o755)
+
+
+@pytest.fixture
+def isolated(tmp_path):
+    repo = tmp_path / "PR checkout"
+    home = tmp_path / "home"
+    home.mkdir()
+    (repo / "scripts").mkdir(parents=True)
+    for script in ("install.sh", "build_dmg.sh"):
+        shutil.copy(ROOT / "scripts" / script, repo / "scripts" / script)
+    shutil.copy(ROOT / "pyproject.toml", repo)
+    # Never execute tools from the host's configured installation in an installer test.
+    tools = tmp_path / "tools"
+    executable(tools / "uv", 'printf "%s\\n" "$@" >> "$HOME/uv.log"\n')
+    executable(repo / ".venv/bin/python", "exit 0")
+    executable(repo / ".venv/bin/rdive", 'printf "%s\\n" "$@" >> "$HOME/rdive.log"\n')
+    env = {"HOME": str(home), "PATH": f"{tools}:/usr/bin:/bin", "TMPDIR": str(tmp_path)}
+
+    def run(script, *args):
+        return subprocess.run(
+            ["/bin/bash", str(repo / "scripts" / script), *args],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    return repo, home, run
+
+
+@pytest.mark.parametrize("args", [(), ("--voice",)])
+def test_installer_reuses_environment_and_updates_current_editable_checkout(isolated, args):
+    repo, home, run = isolated
+    link = home / ".local/bin/rdive"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(home / "old/.venv/bin/rdive")
+    result = run("install.sh", *args)
+    assert result.returncode == 0, result.stderr
+    assert link.resolve() == repo / ".venv/bin/rdive"
+    command = (home / "uv.log").read_text().splitlines()
+    assert "install" in command and "--editable" in command and str(repo) in command
+    assert ("voice" in command) == bool(args)
+    assert (home / "rdive.log").read_text().splitlines() == ["init"]
+
+
+def test_existing_user_executable_never_overwritten(isolated):
+    _, home, run = isolated
+    path = home / ".local/bin/rdive"
+    executable(path, "echo user-owned")
+    original = path.read_bytes()
+    result = run("install.sh", "--voice")
+    assert result.returncode != 0
+    assert not path.is_symlink() and path.read_bytes() == original
+
+
+def test_unknown_installer_target_rejected(isolated):
+    _, home, run = isolated
+    other = home / "unrelated"
+    other.mkdir()
+    (other / "pyproject.toml").write_text('[project]\nname = "another-package"\n')
+    result = run("install.sh", "--dir", str(other), "--voice")
+    assert result.returncode != 0 and not (home / "uv.log").exists()
+
+
+def test_upgrade_preserves_existing_user_app(isolated):
+    repo, home, run = isolated
+    old = home / "Applications" / APP
+    old.mkdir(parents=True)
+    (old / "custom-data").write_text("preserve")
+    new = repo / "dist" / APP
+    new.mkdir(parents=True)
+    (new / "current-source").write_text("PR")
+    executable(repo / "scripts/build_dmg.sh", "exit 0")
+    result = run("install.sh", "--voice", "--with-app")
+    if sys.platform == "darwin":
+        assert result.returncode != 0 or (old / "current-source").is_file()
+    assert [p.read_text() for p in (home / "Applications").rglob("custom-data")] == ["preserve"]
+
+
+def test_failed_build_preserves_prior_artifacts_and_uses_venv(isolated):
+    repo, home, run = isolated
+    previous = repo / "dist" / APP
+    previous.mkdir(parents=True)
+    (previous / "sentinel").write_text("previous")
+    executable(repo / ".venv/bin/python", 'echo called >> "$HOME/venv.log"\nexit 73')
+    result = run("build_dmg.sh", "--app-only")
+    assert result.returncode != 0
+    assert (home / "venv.log").is_file()
+    assert (previous / "sentinel").read_text() == "previous"
+
+
+def test_missing_venv_has_actionable_guidance(isolated):
+    repo, _, run = isolated
+    (repo / ".venv/bin/python").unlink()
+    result = run("build_dmg.sh", "--app-only")
+    assert result.returncode != 0 and ".venv" in result.stderr and "uv" in result.stderr
+
+
+def test_unrecognized_flags_do_not_build_or_sign(isolated):
+    _, _, run = isolated
+    result = run("build_dmg.sh", "--application")
+    assert result.returncode != 0 and "Usage" in result.stderr
+
+
+@pytest.mark.parametrize("name", ["install.sh", "build_dmg.sh"])
+def test_system_bash_can_parse_scripts(name):
+    subprocess.run(["/bin/bash", "-n", str(ROOT / "scripts" / name)], check=True)
+
+
+def test_bundle_upgrade_copies_new_source_without_merging_or_losing_existing_data(isolated):
+    repo, home, run = isolated
+    runtime = home / ".local/share/apus-reflex-dive"
+    old = runtime / "reflexdive/removed.py"
+    old.parent.mkdir(parents=True)
+    old.write_text("legacy")
+    (repo / "reflexdive/ui/static").mkdir(parents=True)
+    (repo / "reflexdive/ui/static/index.html").write_text("new")
+    (repo / "README.md").write_text("# Current build")
+    (repo / "recipes").mkdir()
+    (home / ".reflexdive").mkdir()
+    config = home / ".reflexdive/config.toml"
+    config.write_text('backend = "ollama"\n')
+    shutil.copytree(repo / ".venv", runtime / ".venv")
+    result = run("install.sh", "--from-bundle")
+    assert result.returncode == 0, result.stderr
+    command = (home / "uv.log").read_text().splitlines()
+    project = Path(command[command.index("--editable") + 1])
+    assert project.is_relative_to(runtime) and project != runtime
+    assert (project / "reflexdive/ui/static/index.html").read_text() == "new"
+    assert not (project / "reflexdive/removed.py").exists()
+    assert old.read_text() == "legacy"
+    assert config.read_text() == 'backend = "ollama"\n'
+    assert (home / "rdive.log").read_text().splitlines() == ["init"]
+
+
+def test_pr_documentation_and_bundle_use_the_maintained_installer():
+    swift = (ROOT / "scripts/macos_app_main.swift").read_text()
+    builder = (ROOT / "scripts/build_dmg.sh").read_text()
+    assert "removeItem(at:" not in swift
+    assert "--from-bundle" in swift and "--from-bundle" in builder
+    assert swift.count('"-B", "-P", "-m", "reflexdive"') == 2
+    assert "xattr -cr" not in (ROOT / "README.md").read_text()
+    assert "#local-builds-for-every-pr" in (ROOT / ".github/pull_request_template.md").read_text()
+
+
+def test_pr_build_is_discoverable_and_runs_without_installing_over_user_files():
+    command = ROOT / "scripts" / "check_local_build.sh"
+    assert command.is_file() and command.stat().st_mode & 0o111
+    assert "./scripts/check_local_build.sh" in (ROOT / "README.md").read_text()
+    assert "./scripts/check_local_build.sh" in (ROOT / ".github/pull_request_template.md").read_text()
+    subprocess.run(["/bin/bash", "-n", command], check=True)
+
+
+def test_lock_contains_optional_modules():
+    import tomllib
+
+    packages = tomllib.loads((ROOT / "uv.lock").read_text())["package"]
+    project = next(p for p in packages if p["name"] == "apus-reflex-dive")
+    assert {"mlx", "voice", "dev"} <= set(project["optional-dependencies"])
+
+
+def test_subprocesses_do_not_modify_signed_application_or_import_old_cwd():
+    swift = (ROOT / "scripts/macos_app_main.swift").read_text()
+    for name in ("PYTHONDONTWRITEBYTECODE", "PYTHONSAFEPATH"):
+        assert f'env["{name}"] = "1"' in swift
