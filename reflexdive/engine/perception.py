@@ -52,7 +52,9 @@ class PerceptionSession:
         if (
             window is None
             or self.window is None
-            or (window.pid, window.window_id) != (self.window.pid, self.window.window_id)
+            or not window.on_screen
+            or (window.pid, window.window_id, window.bundle_id)
+            != (self.window.pid, self.window.window_id, self.window.bundle_id)
         ):
             raise CaptureError("Target window changed")
         policy = evaluate_app_policy(
@@ -63,7 +65,7 @@ class PerceptionSession:
             raise PermissionError(policy.reason)
 
     def __enter__(self) -> PerceptionSession:
-        if self.active:
+        if self.window is not None:
             self._check(self.window)
         if self.streaming:
             from ..mac.stream import WindowStream
@@ -84,12 +86,17 @@ class PerceptionSession:
 
     def capture(self) -> PerceptionSnapshot:
         if not self.active:
-            return sense(
+            if self.window is not None:
+                self._check(self.window)
+            snap = sense(
                 self.window,
                 max_edge=self.cfg.max_edge,
                 use_ocr=self.cfg.use_ocr and self.candidates,
                 collect_candidates=self.candidates,
             )
+            if self.window is not None:
+                self._check(snap.frame.window)
+            return snap
         self._check(self.window)
         if self.stream is None:
             snap = sense(self.window, max_edge=self.cfg.max_edge, collect_candidates=False)
@@ -181,8 +188,10 @@ class PerceptionSession:
         allow_mouse: bool | None,
         sweeper_mode: bool = False,
     ) -> tuple[bool, str, SafetyVerdict]:
-        actuator = None
-        if self.active:
+        if self.window is None:
+            reason = "Select a single window before requesting actions"
+            return False, reason, SafetyVerdict("red", False, 1.0, reason, True)
+        else:
             current = self._revalidate(frame, target)
             if current is None:
                 reason = "Target changed or missing unique accessible control; action cancelled"
@@ -198,5 +207,5 @@ class PerceptionSession:
             allow_mouse=allow_mouse,
             sweeper_mode=sweeper_mode,
             actuator=actuator,
-            window=frame.window if self.active else None,
+            window=frame.window,
         )

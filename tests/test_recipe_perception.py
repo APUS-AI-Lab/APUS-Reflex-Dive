@@ -193,6 +193,8 @@ def test_retained_only_cannot_hit_another_window(monkeypatch):
 
     from reflexdive.mac.ax import press_candidate
 
+    monkeypatch.setattr("reflexdive.mac.ax.desktop_available", lambda: True)
+
     services = Mock()
     services.AXUIElementCopyAttributeValue.return_value = (0, True)
     services.AXUIElementPerformAction.return_value = 1
@@ -241,3 +243,56 @@ def test_decision_and_click_use_same_snapshot_producer(fake, monkeypatch):
         assert first.frame.image.getpixel((0, 0)) == (232,) * 3
         assert fake.read.call_count == 1
         assert session._revalidate(first.frame, BUTTON) is None
+
+
+@pytest.mark.parametrize("once", [False, True])
+def test_default_capture_respects_app_policy_without_feature_flags(monkeypatch, once):
+    capture = Mock(return_value=snap(frame()))
+    monkeypatch.setattr(p, "sense", capture)
+    with (
+        pytest.raises(PermissionError),
+        p.PerceptionSession(
+            WIN, Config(privacy_policies={"fixture": "exclude"}), once=once, candidates=False, log=print
+        ) as session,
+    ):
+        session.capture()
+    capture.assert_not_called()
+
+
+def test_default_capture_rechecks_live_title_before_exposing_new_content(monkeypatch):
+    changed = replace(frame(), window=replace(WIN, title="1Password"))
+    monkeypatch.setattr(p, "sense", lambda *a, **kw: snap(changed))
+    with (
+        pytest.raises(PermissionError),
+        p.PerceptionSession(WIN, Config(), once=True, candidates=False, log=print) as session,
+    ):
+        session.capture()
+
+
+def test_default_click_fails_when_control_changed(monkeypatch):
+    monkeypatch.setattr(p, "sense", lambda *a, **kw: snap(frame("red"), [BUTTON]))
+    action = Mock(return_value=(True, "ax", None))
+    monkeypatch.setattr(p, "execute_safe_click", action)
+    with p.PerceptionSession(WIN, Config(), once=True, candidates=True, log=print) as session:
+        ok, _, _ = session.click(
+            frame(), BUTTON, risk_prob=0, action_text="Close", dry_run=False, allow_mouse=None
+        )
+    assert not ok and not action.called
+
+
+@pytest.mark.parametrize(
+    "initial,new", [(None, None), (replace(WIN, title="1Password"), WIN), (WIN, replace(WIN, title="bank"))]
+)
+def test_point_cannot_export_excluded_or_missing_window(monkeypatch, initial, new):
+    from reflexdive.engine.session import TaskStopped
+    from reflexdive.recipes import point_guide
+
+    monkeypatch.setattr(point_guide, "resolve_target_window", lambda _: initial)
+    capture = Mock(return_value=snap(replace(frame(), window=new)))
+    monkeypatch.setattr(point_guide, "sense", capture)
+    client = Mock()
+    with pytest.raises(TaskStopped):
+        point_guide.run_point(client, Config(), query="find", window_query="4")
+    assert not client.decide_target.called
+    if initial != WIN:
+        assert not capture.called
