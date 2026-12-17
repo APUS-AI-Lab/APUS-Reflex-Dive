@@ -26,8 +26,9 @@ from urllib.parse import parse_qs, urlsplit
 from .. import __version__
 from ..audio.stt import find_local_model_dir
 from ..client.mlx_local import MLXReflexClient, detect_apple_silicon_profile
-from ..client.planner import SlowBrainPlanner, provider_dicts
+from ..client.planner import provider_dicts
 from ..config import config_path, display_endpoint, load_config, load_stored_config, save_config
+from ..core.privacy import PrivacyPolicy, evaluate_app_policy
 from ..engine.loop import make_client
 from ..engine.session import TaskSession, TaskStopped
 from ..mac.ax import is_trusted as ax_is_trusted
@@ -307,6 +308,16 @@ class UIRuntime:
             events = list(self._events)
             voice_install = dict(self._voice_install)
 
+        # The label and check mark must describe the same set of installed CLIs.
+        providers = provider_dicts(cfg)
+        resolved = cfg.planner_provider
+        if resolved == "auto":
+            resolved = next((p["id"] for p in providers if p.get("preferred")), "none")
+        elif any(
+            p["id"] == resolved and p.get("kind") == "cli" and not p.get("available") for p in providers
+        ):
+            resolved = "none"
+
         return {
             "version": __version__,
             "config_path": str(config_path()),
@@ -316,13 +327,14 @@ class UIRuntime:
                 "reflex_model": cfg.reflex_model,
                 "remote_protocol": cfg.remote_protocol,
                 "has_api_key": bool(cfg.api_key),
+                "has_planner_api_key": bool(cfg.planner_api_key),
                 "mlx_mode": cfg.mlx_mode,
                 "mlx_url": display_endpoint(cfg.mlx_url),
                 "mlx_model": cfg.mlx_model,
                 "ollama_url": display_endpoint(cfg.ollama_url),
                 "ollama_model": cfg.ollama_model,
                 "planner_provider": cfg.planner_provider,
-                "planner_resolved": SlowBrainPlanner(cfg).resolved_provider(),
+                "planner_resolved": resolved,
                 "planner_url": display_endpoint(cfg.planner_url),
                 "planner_model": cfg.planner_model,
                 "risk_threshold": cfg.risk_threshold,
@@ -333,7 +345,7 @@ class UIRuntime:
             },
             "providers": [
                 p | {"path_or_url": display_endpoint(p["path_or_url"])} if "path_or_url" in p else p
-                for p in provider_dicts(cfg)
+                for p in providers
             ],
             "health": {
                 "ok": self._last_health["ok"],
@@ -364,19 +376,33 @@ class UIRuntime:
     def get_recipes(self) -> list[dict[str, Any]]:
         return [r.to_dict() for r in list_community_recipes()]
 
-    def get_windows(self) -> list[dict[str, Any]]:
-        wins = list_windows(include_untitled=False)
-        return [
-            {
-                "window_id": w.window_id,
-                "app_name": w.app_name,
-                "title": w.title,
-                "label": w.display_label,
-                "width": int(w.bounds.w),
-                "height": int(w.bounds.h),
-            }
-            for w in wins[:18]
-        ]
+    def window_snapshot(self) -> dict[str, Any]:
+        """Return menu choices and current owners eligible for a native focus hint."""
+        cfg = load_config()
+        choices, owners = [], {}
+        for w in list_windows(include_untitled=False):
+            if not w.on_screen or w.layer or w.pid <= 0 or w.bundle_id == "ai.apus.reflexdive":
+                continue
+            policy = evaluate_app_policy(
+                w, cfg.privacy_policies, include_defaults=cfg.include_default_privacy_guards
+            )
+            if not policy.capture_allowed:
+                continue
+            choices.append(
+                {
+                    "window_id": w.window_id,
+                    "app_name": w.app_name,
+                    "title": w.title,
+                    "label": w.display_label,
+                    "width": int(w.bounds.w),
+                    "height": int(w.bounds.h),
+                }
+            )
+            if policy.policy == PrivacyPolicy.ALLOW:
+                owners[str(w.window_id)] = w.pid
+            if len(choices) == 18:
+                break
+        return {"windows": choices, "auto_owners": owners}
 
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
         cfg = load_stored_config()
@@ -954,7 +980,7 @@ def create_ui_server(
                 if not self._authorized(qtok):
                     self._send_json(401, {"error": "Unauthorized"})
                     return
-                self._send_json(200, {"windows": runtime.get_windows()})
+                self._send_json(200, runtime.window_snapshot())
                 return
             if path == "/api/recipes":
                 if not self._authorized(qtok):

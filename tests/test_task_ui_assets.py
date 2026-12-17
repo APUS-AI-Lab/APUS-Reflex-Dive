@@ -34,13 +34,13 @@ def test_task_controls_and_localizations() -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node is needed to run the JavaScript")
-@pytest.mark.parametrize("scenario", ["controller", "menu"])
+@pytest.mark.parametrize("scenario", ["controller", "menu", "settings", "cli"])
 def test_task_requests_and_versioned_polling(scenario: str) -> None:
     # A deliberately tiny set of controls and a recording transport exercise the shipped
     # JavaScript. No real network, desktop permission or timer is available in this test.
     subprocess.run(
         ["node"],
-        input=JS if scenario == "controller" else MENU_JS,
+        input={"controller": JS, "menu": MENU_JS, "settings": SETTINGS_JS, "cli": CLI_JS}[scenario],
         text=True,
         check=True,
         cwd=STATIC,
@@ -251,7 +251,7 @@ run().catch(e => {console.error(e); process.exitCode = 1;});
 
 # Load both shipped scripts against the IDs in the real HTML. A tiny event model
 # tests the menu wiring while every transport response remains local to Node.
-MENU_JS = r"""
+MENU_SETUP = r"""
 const assert = require("node:assert/strict");
 const html = require("node:fs").readFileSync("index.html","utf8");
 const elements = {};
@@ -276,6 +276,10 @@ $("taskBudget").value="4";
 const step={task_id:"foo",mode:"drive",revision:1,window_id:95,status:"paused",can_resume:true,terminal:true,elapsed_ms:3210,max_turns:16,turns:2};
 let windows=[{window_id:94,app_name:"Pages",title:"file A"},{window_id:95,app_name:"Pages",title:"file B"}];
 let st={version:"1",config:{risk_threshold:0.5,backend:"mlx"},active:{},hardware:{},health:{ok:true},permissions:{},current_task:step};
+"""
+MENU_JS = (
+    MENU_SETUP
+    + r"""
 const requests=[];
 let holdStart = false;
 let releasePost;
@@ -450,3 +454,253 @@ async function run(){
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
 """
+)
+
+
+def test_settings_endpoints_are_visible_labeled_and_use_native_editing() -> None:
+    html = (STATIC / "index.html").read_text()
+    app = (STATIC / "app.js").read_text()
+    css = (STATIC / "styles.css").read_text()
+    main = html.split('id="viewSettings"', 1)[1].split("<details", 1)[0]
+    for name, kind in [
+        ("inpRemoteUrl", "url"),
+        ("inpRemoteModel", "text"),
+        ("inpPrimaryValue", "password"),
+        ("inpPlannerUrl", "url"),
+        ("inpPlannerModel", "text"),
+        ("inpPlannerKey", "password"),
+    ]:
+        assert f'for="{name}"' in main
+        control = re.search(rf'<input[^>]+id="{name}"[^>]*>', main)
+        assert control and f'type="{kind}"' in control[0]
+        assert 'autocomplete="off"' in control[0] and 'spellcheck="false"' in control[0]
+    assert 'id="selMlxMode"' in main and 'value="inprocess"' in main
+    planner = main.split('id="selPlanner"', 1)[1].split("</select>", 1)[0]
+    for value in ("codex", "openai", "gemini", "claude", "ollama", "mlx", "none", "auto"):
+        assert f'value="{value}"' in planner
+    assert "navigator.clipboard" not in app and "-webkit-user-select: text" in css
+    keys = set(re.findall(r'data-i18n="(cfg_\w+)"', main)) | set(re.findall(r'"(cfg_\w+)"', app))
+    for key in keys:
+        assert len(re.findall(rf"^      {key}:", app, re.M)) == 4, key
+
+
+SETTINGS_SETUP = (
+    MENU_SETUP
+    + r"""
+const requests = [];
+let delayedSave = false, resolveSave;
+st.current_task = null;
+st.providers = [
+  {id:"codex",name:"Codex",kind:"cli",available:true,executable:true,auth_checked:false},
+  {id:"claude",name:"Claude Code",kind:"cli",available:true,executable:true,auth_checked:false},
+  {id:"gemini",name:"Gemini",kind:"cli",available:false,executable:false,auth_checked:false},
+];
+st.config = {
+  backend: "remote", remote_protocol: "auto", reflex_url: "https://a.invalid/v1",
+  reflex_model: "vision-1", has_api_key: true, mlx_mode: "auto",
+  mlx_model: "local-mlx", mlx_url: "http://127.0.0.1:8080/v1",
+  ollama_model: "local-ollama", ollama_url: "http://127.0.0.1:11434",
+  planner_provider: "openai", planner_url: "https://plan.invalid/v1",
+  planner_model: "plan-1", has_planner_api_key: true, risk_threshold: 0.45,
+};
+const reply = data => ({ok:true,json:async()=>data});
+global.fetch = async (path,options) => {
+  if (path.startsWith("/api/status")) return reply(st);
+  if (path==="/api/windows") return reply({windows});
+  if (path==="/api/recipes") return reply({recipes:[]});
+  assert.equal(path,"/api/config");
+  const patch=JSON.parse(options.body);
+  requests.push(patch);
+  const {api_key,planner_api_key,...publicFields}=patch;
+  st.config={...st.config,...publicFields,planner_resolved:patch.planner_provider};
+  if (api_key!==undefined && api_key!=="__KEEP__") st.config.has_api_key=Boolean(api_key);
+  if (planner_api_key!==undefined && planner_api_key!=="__KEEP__")
+    st.config.has_planner_api_key=Boolean(planner_api_key);
+  if (delayedSave) return new Promise(resolve => {resolveSave=()=>resolve(reply({status:st}));});
+  return reply({status:st});
+};
+require("./task-panel.js");
+require("./app.js");
+function edit(id, value, method="input") {
+  const el=$(id);
+  el.value=value;
+  el[method]({target:el});
+}
+function choose(id, value) { edit(id,value,"change"); }
+async function save() { await $("btnSaveConfig").click(); }
+"""
+)
+
+
+SETTINGS_JS = (
+    SETTINGS_SETUP
+    + r"""
+async function run() {
+  await new Promise(resolve=>setImmediate(resolve));
+  $("btnOpenSettings").click();
+  assert.equal($("inpRemoteUrl").value,"https://a.invalid/v1");
+  assert.equal($("inpRemoteModel").value,"vision-1");
+  assert.equal($("selPlanner").value,"openai");
+  const pasted = $("inpRemoteUrl");
+  pasted.value="https://a.invalid:443/pasted";
+  pasted.input?.({target:pasted});
+  document.activeElement=null;
+  await window.refresh();
+  assert.equal(pasted.value,"https://a.invalid:443/pasted");
+  assert.equal($("plannerFields").hidden,false);
+  assert.equal($("inpPlannerUrl").value,"https://plan.invalid/v1");
+  assert.equal($("inpPlannerModel").value,"plan-1");
+  assert.equal($("inpPrimaryValue").value,"");
+  assert.equal($("inpPlannerKey").value,"");
+  edit("inpRemoteUrl","https://a.invalid:443/path");
+  edit("inpRemoteModel","edited-vision");
+  edit("inpPrimaryValue","private-a");
+  edit("inpPlannerModel","edited-plan");
+  edit("inpPlannerKey","private-b");
+  edit("rngRisk","0.5");
+  $("btnBackHome").click();
+  document.activeElement=null;
+  await window.refresh();
+  $("btnOpenSettings").click();
+  for (const lang of ["en","ja","ko","zh"]) {
+    choose("selLangSettings",lang);
+    await window.refresh();
+    assert.equal($("inpRemoteUrl").value,"https://a.invalid:443/path");
+    assert.equal($("inpRemoteModel").value,"edited-vision");
+    assert.equal($("inpPrimaryValue").value,"private-a");
+    assert.equal($("inpPlannerModel").value,"edited-plan");
+    assert.equal($("inpPlannerKey").value,"private-b");
+    assert.equal($("rngRisk").value,"0.5");
+  }
+  edit("inpRemoteUrl","https://b.invalid/v1");
+  assert.equal($("inpPrimaryValue").value,"");
+  assert.equal($("inpPlannerKey").value,"private-b");
+  await save();
+  assert.equal(requests.length,0);
+  assert.match($("configFeedback").textContent,/密钥/);
+  edit("inpPrimaryValue","decision-only");
+  edit("inpPlannerUrl","https://planner2.invalid/v1");
+  assert.equal($("inpPlannerKey").value,"");
+  edit("inpPlannerKey","planner-only");
+  await save();
+  assert.equal(requests.at(-1).api_key,"decision-only");
+  assert.equal(requests.at(-1).planner_api_key,"planner-only");
+  assert.equal(requests.at(-1).reflex_url,"https://b.invalid/v1");
+  assert.equal(requests.at(-1).reflex_model,"edited-vision");
+  assert.equal(requests.at(-1).planner_model,"edited-plan");
+  assert.equal(requests.at(-1).remote_protocol,"auto");
+  assert.equal($("inpPrimaryValue").value,"");
+  assert.equal($("inpPlannerKey").value,"");
+  choose("selPlanner","codex");
+  assert.equal($("plannerFields").hidden,true);
+  choose("selProviderPreset","ollama");
+  assert.equal($("decisionKeyRow").hidden,true);
+  assert.equal($("inpRemoteUrl").value,"http://127.0.0.1:11434");
+  edit("inpRemoteUrl","http://localhost:11435");
+  edit("inpRemoteModel","custom-ollama");
+  await save();
+  const local=requests.at(-1);
+  assert.equal(local.backend,"ollama");
+  assert.equal(local.ollama_url,"http://localhost:11435");
+  assert.equal(local.ollama_model,"custom-ollama");
+  assert.equal(local.planner_provider,"codex");
+  for (const key of ["reflex_url","api_key","planner_url","planner_api_key"]) assert.ok(!(key in local));
+  choose("selProviderPreset","mlx");
+  assert.equal($("mlxModeRow").hidden,false);
+  choose("selMlxMode","inprocess");
+  assert.equal($("decisionUrlRow").hidden,true);
+  await save();
+  assert.equal(requests.at(-1).mlx_mode,"inprocess");
+  assert.ok(!("mlx_url" in requests.at(-1)));
+  choose("selMlxMode","openai_http");
+  assert.equal($("decisionUrlRow").hidden,false);
+  const count = requests.length;
+  for (const bad of ["", "file:///tmp/demo","https://name:secret@a.invalid","https://a.invalid?token=hidden",
+    "https://a.invalid#secret","https://a.invalid:65536","http://a.invalid:0","http://bad host/"]) {
+    edit("inpRemoteUrl",bad);
+    await save();
+    assert.equal(requests.length,count);
+    assert.doesNotMatch($("configFeedback").textContent,/secret|hidden/);
+  }
+  edit("inpRemoteUrl","http://localhost:9001/v1");
+  edit("inpRemoteModel","new-mlx");
+  delayedSave=true;
+  const pending=save();
+  edit("inpRemoteModel","after-submit");
+  resolveSave();
+  await pending;
+  await window.refresh();
+  assert.equal(requests.at(-1).mlx_url,"http://localhost:9001/v1");
+  assert.equal(requests.at(-1).mlx_model,"new-mlx");
+  assert.equal($("inpRemoteModel").value,"after-submit");
+}
+run().catch(error=>{ console.error(error); process.exitCode=1; });
+"""
+)
+
+
+CLI_JS = (
+    SETTINGS_SETUP
+    + r"""
+st.config.planner_provider="auto";
+st.config.planner_resolved="codex";
+st.providers[0].preferred=true;
+async function run() {
+  await new Promise(resolve=>setImmediate(resolve));
+  $("btnOpenSettings").click();
+  const codex=$("cliCodex"), claude=$("cliClaude"), gemini=$("cliGemini");
+  assert.equal(codex.dataset.state,"preferred");
+  assert.equal(codex["aria-pressed"],"true");
+  assert.equal(claude.disabled,false);
+  assert.equal(gemini.disabled,true);
+  assert.equal(gemini.dataset.state,"missing");
+  assert.equal($("optCliGemini").disabled,true);
+  gemini.click();
+  assert.equal($("selPlanner").value,"auto");
+  assert.equal(requests.length,0);
+  claude.click();
+  assert.equal($("selPlanner").value,"claude");
+  assert.equal(claude.dataset.state,"pending");
+  assert.equal(claude["aria-pressed"],"true");
+  assert.equal(codex.dataset.state,"preferred");
+  assert.equal(codex["aria-pressed"],"false");
+  for (const lang of ["en","ja","ko","zh"]) {
+    choose("selLangSettings",lang);
+    await window.refresh();
+    assert.equal(claude.dataset.state,"pending");
+    for (const id of ["cliCodexState","cliClaudeState","cliGeminiState","cliSummary"]) {
+      assert.ok($(id).textContent && !$(id).textContent.includes("cfg_"));
+    }
+  }
+  assert.match($("cliSummary").textContent,/登录.*未验证|未验证.*登录/);
+  assert.match($("cliClaudeState").textContent,/待保存/);
+  assert.equal(requests.length,0);
+  await save();
+  assert.equal(requests[0].planner_provider,"claude");
+  assert.equal(claude.dataset.state,"active");
+  assert.equal(codex.dataset.state,"available");
+  st.providers[1].available=false;
+  st.providers[1].executable=false;
+  st.config.planner_resolved="none";
+  await window.refresh();
+  assert.equal(claude.dataset.state,"missing");
+  assert.equal(claude["aria-pressed"],"false");
+  assert.equal($("selPlanner").value,"claude");
+  assert.match($("cliSummary").textContent,/Claude.*未检测到|未检测到.*Claude/);
+  codex.click();
+  assert.equal(codex.dataset.state,"pending");
+  // The executable disappears while the draft is open.
+  st.providers[0].available=false;
+  await window.refresh();
+  assert.equal(codex.disabled,true);
+  assert.equal(codex.dataset.state,"missing");
+  await save();
+  assert.equal(requests.length,1);
+  assert.match($("configFeedback").textContent,/CLI/);
+  choose("selPlanner","none");
+  await save();
+  assert.equal(requests.at(-1).planner_provider,"none");
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+)

@@ -1,13 +1,14 @@
 // Native macOS Menu Bar Popover Shell for APUS Reflex Dive.app
 // - Crisp vector monochrome NSImage template icon (adapts automatically to light/dark Menu Bar)
-// - Native NSPopover (440x650) with NSVisualEffectView vibrancy + transparent WKWebView
+// - Native NSPopover (384x548) with NSVisualEffectView vibrancy + transparent WKWebView
 // - Zero Electron bloat; authenticates loopback UI backend with per-launch random token
 
 import AppKit
 import Foundation
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
+    private var openingTarget: (id: Int, pid: Int)?
     var pythonPath: String?
     let resDirPath: String
     let port: Int
@@ -164,6 +165,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // A menu-bar accessory has no storyboard Edit menu. Nil targets let AppKit
+    // route the shortcuts to the first responder, including WebKit text fields.
+    private func installEditingCommands() {
+        let menu = NSMenu()
+        let application = menu.addItem(withTitle: "APUS Reflex Dive", action: nil, keyEquivalent: "")
+        application.submenu = NSMenu(title: application.title)
+        let edit = NSMenu(title: "Edit")
+        menu.addItem(withTitle: edit.title, action: nil, keyEquivalent: "").submenu = edit
+        edit.addItem(withTitle: "Undo", action: NSSelectorFromString("undo:"), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: NSSelectorFromString("redo:"), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        NSApp.mainMenu = menu
+    }
+
     func finishLaunchingUI(with python: String) {
         startBackend(using: python)
         waitForBackend()
@@ -199,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let cfg = WKWebViewConfiguration()
         webView = WKWebView(frame: blur.bounds, configuration: cfg)
+        webView.navigationDelegate = self
         webView.autoresizingMask = [.width, .height]
         webView.setValue(false, forKey: "drawsBackground")
         blur.addSubview(webView)
@@ -222,6 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installEditingCommands()
         if let py = pythonPath {
             finishLaunchingUI(with: py)
         } else {
@@ -244,11 +266,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         togglePopover(sender)
     }
 
+    // Read the front application's first normal window BEFORE activating our own
+    // popover. Never fall through to another document behind a small panel.
+    private func frontWindowBeforeOpening() -> (id: Int, pid: Int)? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              app.activationPolicy == .regular,
+              !["ai.apus.reflexdive", "com.apple.systempreferences"].contains(app.bundleIdentifier ?? ""),
+              let windows = CGWindowListCopyWindowInfo(
+                 [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+              ) as? [[String: Any]] else { return nil }
+        let pid = Int(app.processIdentifier)
+        for row in windows {
+            guard row[kCGWindowOwnerPID as String] as? Int == pid,
+                  row[kCGWindowLayer as String] as? Int == 0,
+                  (row[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
+            guard let id = row[kCGWindowNumber as String] as? Int,
+                  let bounds = row[kCGWindowBounds as String] as? [String: NSNumber],
+                  let w = bounds["Width"], let h = bounds["Height"],
+                  w.doubleValue >= 80, h.doubleValue >= 80 else { return nil }
+            return (id, pid)
+        }
+        return nil
+    }
+
+    private func deliverOpeningTarget() {
+        guard let target = openingTarget, !webView.isLoading,
+              let url = webView.url, url.scheme == "http", url.host == "127.0.0.1",
+              url.port == port, url.path == "/" else { return }
+        openingTarget = nil
+        webView.evaluateJavaScript("void window.reflexDiveDidOpen?.(\(target.id), \(target.pid))")
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        deliverOpeningTarget()
+    }
+
     @objc func togglePopover(_ sender: AnyObject?) {
         guard let btn = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
+            openingTarget = frontWindowBeforeOpening() ?? (0, 0)
+            deliverOpeningTarget()
             NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
         }
@@ -275,11 +335,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+// Finder supplies a minimal PATH. Discover and run CLIs with the same search
+// order, without evaluating shell profiles or inheriting relative directories.
+func commandSearchPath(environment: [String: String], home: URL) -> String {
+    var paths = (environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin")
+        .split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
+    paths.append(home.appendingPathComponent(".local/bin").path)
+    if let bin = environment["NVM_BIN"], bin.hasPrefix("/") {
+        paths.append(bin)
+    } else {
+        let nvm = home.appendingPathComponent(".nvm")
+        let root = nvm.appendingPathComponent("versions/node")
+        let alias = (try? String(contentsOf: nvm.appendingPathComponent("alias/default"), encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+        let versions = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        let bins = versions.filter { version in
+            guard version.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil else { return false }
+            if let alias = alias, !alias.isEmpty {
+                return version == "v" + alias || version.hasPrefix("v" + alias + ".")
+            }
+            return versions.count == 1
+        }.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+        if let version = bins.first {
+            let nodeBin = root.appendingPathComponent(version).appendingPathComponent("bin")
+            if FileManager.default.isExecutableFile(atPath: nodeBin.appendingPathComponent("node").path) {
+                paths.append(nodeBin.path)
+            }
+        }
+    }
+    paths += ["/opt/homebrew/bin", "/usr/local/bin", home.appendingPathComponent(".cargo/bin").path]
+    var seen = Set<String>()
+    return paths.filter { seen.insert($0).inserted }.joined(separator: ":")
+}
+
 // Child recipes must also leave the signed application read-only.
 func bundledPythonEnvironment(source: String) -> [String: String] {
     var env = ProcessInfo.processInfo.environment
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONSAFEPATH"] = "1"
+    env["PATH"] = commandSearchPath(environment: env, home: effectiveHomeDir())
     env["PYTHONPATH"] = source + ((env["PYTHONPATH"].map { ":\($0)" }) ?? "")
     return env
 }

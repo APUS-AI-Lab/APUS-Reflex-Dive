@@ -1,0 +1,26 @@
+{
+  "autoTarget": false,
+  "claudeFound": false,
+  "codexFound": false,
+  "focus": true,
+  "geminiAbsent": false,
+  "native": true,
+  "paste": false,
+  "restored": true,
+  "selectAll": false,
+  "visibleWithoutAdvanced": false,
+  "exit": 0,
+  "foreground": [
+    [
+      0,
+      true
+    ],
+    [
+      0.0,
+      "owned"
+    ]
+  ],
+  "correct_file": false,
+  "cli_file": false,
+  "mode": "before"
+}

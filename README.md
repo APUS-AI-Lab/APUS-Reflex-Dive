@@ -19,6 +19,10 @@
 
 ## Native macOS Menu Bar App
 
+菜单弹出前会识别当前窗口，显示“自动”及窗口名称。手动改选后保留选择。若窗口关闭或身份不符，请重新选择。打开设置可直接粘贴决策端点 URL、模型和 API 密钥。点击可用的本地 CLI 后选择“保存并连接”，勾选图标表示已选中。见[设置和验证记录](docs/fix-endpoint-settings/verification.md)。
+
+The native menu preselects the visible document that was in front when you opened it. You can override it. Settings show separate decision and planner URLs, model IDs and API keys. Use the local CLI buttons to choose a planner, then save. An installed binary may still need sign-in. Run `rdive doctor` to inspect the current choice.
+
 Zero Electron bloat (~950 KB signed native Swift + WebKit Popover). Check any background scene like Apple Reminders, switch between **简体中文 / English / 日本語 / 한국어**, follow the built-in 6-step Spotlight Coachmark Tour, and install Offline Whisper Voice on demand.
 
 <table>

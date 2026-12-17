@@ -14,7 +14,7 @@ from . import __version__
 from .audio.stt import find_local_model_dir
 from .client.bridge import serve_bridge
 from .client.mlx_local import MLXReflexClient, detect_apple_silicon_profile
-from .client.planner import SlowBrainPlanner, discover_available_providers
+from .client.planner import discover_available_providers, preferred_provider
 from .config import (
     Config,
     config_path,
@@ -89,9 +89,26 @@ def _cmd_doctor(cfg: Config) -> int:
     )
     print(f"  Local MLX      : {mlx_status}")
 
-    planner_prov = SlowBrainPlanner(cfg).resolved_provider()
-    discovered = [p.name for p in discover_available_providers(cfg) if p.available]
-    print(f"  Slow Planner   : {planner_prov} (detected: {', '.join(discovered) or 'none'})")
+    providers = discover_available_providers(cfg)
+    selected = cfg.planner_provider
+    preferred = preferred_provider(cfg, providers)
+    choice = preferred if selected == "auto" else selected
+    available = {p.id for p in providers if p.available}
+    unavailable = selected not in ("none", "auto") and selected not in available
+    if selected == "none":
+        summary = "disabled"
+    elif selected == "auto":
+        summary = f"auto, preferred {preferred}" if preferred else "auto, no candidates detected"
+    else:
+        summary = f"selected {selected}"
+    if choice and choice != "none" and choice not in available:
+        summary += " (unavailable)"
+    executables = ", ".join(p.id for p in providers if p.kind == "cli" and p.available)
+    print(f"  Slow Planner   : {summary}")
+    print(f"  Planner CLIs   : {executables or 'none on PATH'} (login not checked)")
+    services = ", ".join(p.name for p in providers if p.kind != "cli" and p.available)
+    if services:
+        print(f"  Planner services: {services} (detected or configured, authentication not checked)")
 
     sr = screen_recording_granted()
     ax = ax_is_trusted()
@@ -112,7 +129,7 @@ def _cmd_doctor(cfg: Config) -> int:
     else:
         print(f"  Local Whisper  : NOT FOUND ({cfg.speech_model})")
 
-    return 0 if (ok and sr and ax) else 1
+    return 0 if (ok and sr and ax and not unavailable) else 1
 
 
 def _cmd_windows() -> int:

@@ -35,6 +35,8 @@ from .reflex import MAX_CANDIDATES, encode_image_data_url
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 CLI_TIMEOUT_S = 60.0
+# Preserve automatic fallback order. The launcher supplies PATH for GUI sessions.
+_CLI_NAMES = {"claude": "Claude Code CLI", "codex": "Codex CLI", "gemini": "Gemini CLI"}
 
 
 class PlannerError(RuntimeError):
@@ -75,12 +77,21 @@ class ProviderInfo:
 
 
 def _probe_ollama(base_url: str = DEFAULT_OLLAMA_URL, timeout: float = 0.7) -> tuple[bool, list[str]]:
-    parts = urlsplit(base_url.rstrip("/"))
-    host = parts.hostname or "127.0.0.1"
-    port = parts.port or 11434
-    conn = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
-        conn.request("GET", "/api/tags", headers={"Accept": "application/json"})
+        parts = urlsplit(base_url.rstrip("/"))
+        if parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None:
+            return False, []
+        secure = parts.scheme == "https"
+        port = parts.port or (443 if secure else 80)
+    except ValueError:
+        return False, []
+    # /v1 is the compatibility API. Native discovery lives at /api/tags
+    # beneath the same reverse-proxy mount, on the same host and protocol.
+    target = parts.path.rstrip("/").removesuffix("/v1") + "/api/tags"
+    connection = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+    conn = connection(parts.hostname, port, timeout=timeout)
+    try:
+        conn.request("GET", target, headers={"Accept": "application/json"})
         resp = conn.getresponse()
         data = resp.read()
         if resp.status != 200:
@@ -124,48 +135,49 @@ def _probe_http_models(base_url: str, timeout: float = 0.7) -> tuple[bool, list[
         conn.close()
 
 
+def _cli_binary(name: str, *, required: bool = False) -> str:
+    """Resolve once against the inherited PATH before Codex changes the working directory."""
+    found = shutil.which(name)
+    if found:
+        return os.path.abspath(found)
+    if required:
+        raise PlannerError(f"`{name}` CLI not found on PATH")
+    return ""
+
+
+def _auto_order(cfg: Config, detected: set[str]) -> list[str]:
+    """One order for execution and diagnostics, with no credential checks."""
+    order = []
+    if cfg.planner_url and cfg.planner_model:
+        order.append("openai")
+    if cfg.backend == "mlx":
+        order.append("mlx")
+    return order + [name for name in ("ollama", *_CLI_NAMES) if name in detected]
+
+
+def preferred_provider(cfg: Config, providers: list[ProviderInfo]) -> str | None:
+    """First automatic attempt from this discovery snapshot, before running any planner."""
+    if cfg.planner_provider != "auto":
+        return None
+    order = _auto_order(cfg, {p.id for p in providers if p.available})
+    return order[0] if order else None
+
+
 def discover_available_providers(cfg: Config) -> list[ProviderInfo]:
-    """Discover all installed Coding CLIs and local/cloud model backends on this Mac."""
-    providers: list[ProviderInfo] = []
-
-    # 1. Claude Code CLI
-    claude_bin = shutil.which("claude")
-    providers.append(
-        ProviderInfo(
-            id="claude",
-            name="Claude Code CLI",
-            kind="cli",
-            available=bool(claude_bin),
-            detail="本机已就绪 · 免 API Key" if claude_bin else "未安装 (claude)",
-            path_or_url=claude_bin or "",
+    """Discover executables, local runtime capabilities and configured endpoints."""
+    providers = []
+    for name, label in _CLI_NAMES.items():
+        binary = _cli_binary(name)
+        providers.append(
+            ProviderInfo(
+                id=name,
+                name=label,
+                kind="cli",
+                available=bool(binary),
+                detail="可执行，未验证登录状态" if binary else f"当前 PATH 未找到可执行的 {name}",
+                path_or_url=binary,
+            )
         )
-    )
-
-    # 2. Codex CLI
-    codex_bin = shutil.which("codex")
-    providers.append(
-        ProviderInfo(
-            id="codex",
-            name="Codex CLI",
-            kind="cli",
-            available=bool(codex_bin),
-            detail="本机已就绪 · 免 API Key" if codex_bin else "未安装 (codex)",
-            path_or_url=codex_bin or "",
-        )
-    )
-
-    # 3. Gemini CLI
-    gemini_bin = shutil.which("gemini")
-    providers.append(
-        ProviderInfo(
-            id="gemini",
-            name="Gemini CLI",
-            kind="cli",
-            available=bool(gemini_bin),
-            detail="本机已就绪 · 免 API Key" if gemini_bin else "未安装 (gemini)",
-            path_or_url=gemini_bin or "",
-        )
-    )
 
     # 4. Local Apple Silicon MLX
     prof = detect_apple_silicon_profile()
@@ -363,24 +375,18 @@ class SlowBrainPlanner:
         p = self.cfg.planner_provider
         if p != "auto":
             return [] if p == "none" else [p]
-        order: list[str] = []
-        if self.cfg.planner_url and self.cfg.planner_model:
-            order.append("openai")
-        if self.cfg.backend == "mlx":
-            order.append("mlx")
         ollama_url = getattr(self.cfg, "ollama_url", DEFAULT_OLLAMA_URL) or DEFAULT_OLLAMA_URL
         ok_ol, ol_models = _probe_ollama(ollama_url)
+        detected = {name for name in _CLI_NAMES if _cli_binary(name)}
         if ok_ol and ol_models:
-            order.append("ollama")
-        if shutil.which("claude"):
-            order.append("claude")
-        if shutil.which("codex"):
-            order.append("codex")
-        if shutil.which("gemini"):
-            order.append("gemini")
-        return order
+            detected.add("ollama")
+        return _auto_order(self.cfg, detected)
 
     def resolved_provider(self) -> str:
+        """Report an executable choice. Explicit missing CLIs never trigger automatic fallback."""
+        selected = self.cfg.planner_provider
+        if selected in _CLI_NAMES and not _cli_binary(selected):
+            return "none"
         cands = self.candidate_providers()
         return cands[0] if cands else "none"
 
@@ -569,9 +575,7 @@ class SlowBrainPlanner:
         return output
 
     def _call_claude_cli(self, prompt: str) -> str:
-        claude_bin = shutil.which("claude")
-        if not claude_bin:
-            raise PlannerError("`claude` CLI not found on PATH")
+        claude_bin = _cli_binary("claude", required=True)
         cmd = [
             claude_bin,
             "-p",
@@ -587,9 +591,7 @@ class SlowBrainPlanner:
         return self._run_cli(cmd, prompt, env=env)
 
     def _call_codex_cli(self, prompt: str, frame: CapturedFrame) -> str:
-        codex_bin = shutil.which("codex")
-        if not codex_bin:
-            raise PlannerError("`codex` CLI not found on PATH")
+        codex_bin = _cli_binary("codex", required=True)
         with tempfile.TemporaryDirectory(prefix="rdive-plan-") as td:
             img_path = Path(td) / "screen.jpg"
             out_path = Path(td) / "reply.txt"
@@ -627,23 +629,27 @@ class SlowBrainPlanner:
             return out_path.read_text(encoding="utf-8")
 
     def _call_gemini_cli(self, prompt: str) -> str:
-        gemini_bin = shutil.which("gemini")
-        if not gemini_bin:
-            raise PlannerError("`gemini` CLI not found on PATH")
+        gemini_bin = _cli_binary("gemini", required=True)
         cmd = [gemini_bin, "-p", "Return only the JSON plan requested on stdin. Never use tools."]
         return self._run_cli(cmd, prompt)
 
 
 def provider_dicts(cfg: Config) -> list[dict[str, Any]]:
-    """Return JSON-serializable provider discovery list for the Control Center UI."""
+    """Manual selection can be unavailable. Automatic preference is not a successful run."""
+    providers = discover_available_providers(cfg)
+    preferred = preferred_provider(cfg, providers)
     return [
         {
             "id": p.id,
             "name": p.name,
             "kind": p.kind,
             "available": p.available,
+            "selected": p.id == cfg.planner_provider,
+            "preferred": p.id == preferred,
+            "executable": p.available if p.kind == "cli" else None,
+            "auth_checked": False,
             "detail": p.detail,
             "path_or_url": p.path_or_url,
         }
-        for p in discover_available_providers(cfg)
+        for p in providers
     ]

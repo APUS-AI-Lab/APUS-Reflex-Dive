@@ -351,5 +351,6 @@ window.mountTaskPanel = function mountTaskPanel({ $, api, t, onActivity = () => 
   budget.addEventListener("change", render);
   pointer.addEventListener("change", render);
   pointer.value = "off";
-  return { start, restore, stoppedAll, setMode, targetChanged, requireTarget, setListening, get version() { return version; } };
+  return { start, restore, stoppedAll, setMode, targetChanged, requireTarget, setListening, get version() { return version; },
+    get bound() { return Boolean(action || active() || (task?.status === "paused" && task.can_resume)); } };
 };

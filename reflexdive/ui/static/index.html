@@ -277,33 +277,95 @@
           </div>
         </div>
 
-        <!-- Primary 3-Control Model Picker -->
         <section class="pick-section" id="pickSectionAnchor">
-          <h2 data-i18n="pick_title">选择模型</h2>
-          <p class="pick-sub" data-i18n="pick_sub">任何本机或云端模型都可用，密钥仅保存在你的 Mac 本地。</p>
-
-          <div class="pick-row">
-            <label class="sr-only" for="selProviderPreset" data-i18n="pick_title">选择模型</label>
-            <select id="selProviderPreset" class="apple-select provider-sel">
-              <option value="mlx" data-i18n="prov_mlx">本地 MLX</option>
+          <div class="engine-row engine-title">
+            <h2><label for="selProviderPreset" data-i18n="pick_title">决策模型</label></h2>
+            <select id="selProviderPreset" class="apple-select sm">
+              <option value="remote" data-i18n="cfg_custom">自定义 API · 自动识别协议</option>
               <option value="apus">APUS Reflex</option>
               <option value="typesafe">TypeSafe Jev</option>
               <option value="google">Google Decisions</option>
               <option value="openai">OpenAI Decisions</option>
               <option value="openrouter">OpenRouter</option>
+              <option value="mlx" data-i18n="prov_mlx">本地 MLX</option>
               <option value="ollama" data-i18n="prov_ollama">本地 Ollama</option>
+              <option value="auto" data-i18n="cfg_backend_auto">自动 · 远程优先</option>
             </select>
-
-            <label class="sr-only" for="inpPrimaryValue">Model or API Key</label>
-            <input id="inpPrimaryValue" class="apple-input mono" type="text" placeholder="模型名称或 API Key" autocomplete="off" />
           </div>
-
-          <p class="pick-hint" id="pickHint">本机 Apple Silicon 离线推理，零网络、零费用。</p>
-
-          <div class="pick-actions">
-            <button class="btn-coral" id="btnSaveConfig" type="button" data-i18n="btn_save_connect">保存并连接</button>
-            <span class="pick-feedback" id="configFeedback" aria-live="polite"></span>
+          <div class="engine-row" id="mlxModeRow" hidden>
+            <label for="selMlxMode" data-i18n="cfg_mlx_mode">MLX 模式</label>
+            <select id="selMlxMode" class="apple-select sm">
+              <option value="auto" data-i18n="cfg_mlx_auto">自动 · 优先 HTTP</option>
+              <option value="openai_http" data-i18n="cfg_mlx_http">HTTP 服务</option>
+              <option value="inprocess" data-i18n="cfg_inprocess">进程内运行</option>
+            </select>
           </div>
+          <div class="engine-row" id="decisionUrlRow">
+            <label for="inpRemoteUrl" data-i18n="lbl_custom_url">API 地址</label>
+            <input id="inpRemoteUrl" class="apple-input sm mono" type="url" dir="ltr"
+              placeholder="https://api.example.com/v1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+          </div>
+          <div class="engine-row">
+            <label for="inpRemoteModel" data-i18n="lbl_custom_model">模型名称</label>
+            <input id="inpRemoteModel" class="apple-input sm mono" type="text" dir="ltr"
+              autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+          </div>
+          <div class="engine-row" id="decisionKeyRow">
+            <label for="inpPrimaryValue" data-i18n="cfg_api_key">API 密钥</label>
+            <div class="key-entry">
+              <input id="inpPrimaryValue" class="apple-input sm" type="password" dir="ltr"
+                autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+              <button id="clearDecisionKey" type="button" class="link-quiet" aria-pressed="false" hidden>清除</button>
+            </div>
+          </div>
+          <p class="pick-hint" id="pickHint"></p>
+
+          <div class="engine-row engine-title planner-title">
+            <h2><label for="selPlanner" data-i18n="lbl_planner">规划器</label></h2>
+            <select id="selPlanner" class="apple-select sm">
+              <option value="auto" data-i18n="pl_auto">自动选择</option>
+              <option value="codex" id="optCliCodex" disabled>OpenAI Codex CLI</option>
+              <option value="openai" data-i18n="cfg_planner_api">自定义 API · OpenAI 兼容</option>
+              <option value="claude" id="optCliClaude" disabled>Claude Code CLI</option>
+              <option value="gemini" id="optCliGemini" disabled>Google Gemini CLI</option>
+              <option value="ollama">Ollama</option>
+              <option value="mlx">Apple Silicon MLX</option>
+              <option value="none" data-i18n="pl_none">关闭规划器</option>
+            </select>
+          </div>
+          <div id="plannerFields" hidden>
+            <div class="engine-row">
+              <label for="inpPlannerUrl" data-i18n="lbl_custom_url">API 地址</label>
+              <input id="inpPlannerUrl" class="apple-input sm mono" type="url" dir="ltr"
+                placeholder="https://api.example.com/v1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+            </div>
+            <div class="engine-row">
+              <label for="inpPlannerModel" data-i18n="lbl_custom_model">模型名称</label>
+              <input id="inpPlannerModel" class="apple-input sm mono" type="text" dir="ltr"
+                autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+            </div>
+            <div class="engine-row">
+              <label for="inpPlannerKey" data-i18n="cfg_api_key">API 密钥</label>
+              <div class="key-entry">
+                <input id="inpPlannerKey" class="apple-input sm" type="password" dir="ltr"
+                  autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+                <button id="clearPlannerKey" type="button" class="link-quiet" aria-pressed="false" hidden>清除</button>
+              </div>
+            </div>
+          </div>
+          <p class="pick-hint" id="plannerHint"></p>
+          <div class="cli-choices" role="group" aria-describedby="cliSummary" aria-label="CLI">
+            <button type="button" id="cliCodex" aria-pressed="false" disabled>
+              <strong>Codex</strong><span id="cliCodexState"></span>
+            </button>
+            <button type="button" id="cliClaude" aria-pressed="false" disabled>
+              <strong>Claude Code</strong><span id="cliClaudeState"></span>
+            </button>
+            <button type="button" id="cliGemini" aria-pressed="false" disabled>
+              <strong>Gemini</strong><span id="cliGeminiState"></span>
+            </button>
+          </div>
+          <p class="pick-hint" id="cliSummary" role="status"></p>
         </section>
 
         <!-- Clean Collapsible Disclosures -->
@@ -355,34 +417,11 @@
               </div>
 
               <div class="adv-field">
-                <label class="mini-label" for="inpRemoteUrl" data-i18n="lbl_custom_url">自定义端点 URL</label>
-                <input id="inpRemoteUrl" class="apple-input sm mono" type="url" placeholder="http://127.0.0.1:8100" />
-              </div>
-
-              <div class="adv-field">
-                <label class="mini-label" for="inpRemoteModel" data-i18n="lbl_custom_model">自定义模型名</label>
-                <input id="inpRemoteModel" class="apple-input sm mono" type="text" placeholder="APUS-Reflex2.1" />
-              </div>
-
-              <div class="adv-field">
                 <div class="row-between">
                   <label class="mini-label" for="rngRisk" data-i18n="lbl_safety">安全刹车阈值</label>
                   <span class="mono muted" id="lblRiskSummary">0.45</span>
                 </div>
                 <input id="rngRisk" type="range" min="0.20" max="0.70" step="0.05" value="0.45" />
-              </div>
-
-              <div class="adv-field">
-                <label class="mini-label" for="selPlanner" data-i18n="lbl_planner">多步慢脑（本机 CLI）</label>
-                <select id="selPlanner" class="apple-select sm">
-                  <option value="auto" data-i18n="pl_auto">自动探测（Claude / Codex / Gemini / MLX）</option>
-                  <option value="claude">Claude Code CLI</option>
-                  <option value="codex">OpenAI Codex CLI</option>
-                  <option value="gemini">Google Gemini CLI</option>
-                  <option value="ollama">Ollama</option>
-                  <option value="mlx">Apple Silicon MLX</option>
-                  <option value="none" data-i18n="pl_none">禁用慢脑</option>
-                </select>
               </div>
 
               <div class="adv-field">
@@ -405,6 +444,10 @@
             </div>
           </details>
         </div>
+      </div>
+      <div class="pick-actions">
+        <span class="pick-feedback" id="configFeedback" role="status" aria-live="polite"></span>
+        <button class="btn-coral" id="btnSaveConfig" type="button" data-i18n="btn_save_connect">保存并连接</button>
       </div>
     </div>
   </div>

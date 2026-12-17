@@ -669,7 +669,18 @@ body {
 }
 
 /* ==================== VIEW 2: BESPOKE APUS REFLEX DIVE SETTINGS SHEET ==================== */
+.shell[data-view="settings"] {
+  height: min(100vh, 720px);
+  min-height: 0;
+}
+
+@media (min-width: 520px) {
+  .shell[data-view="settings"]:not(.popover-mode) { height: min(calc(100vh - 48px), 720px); }
+}
+
+.view-settings { min-height: 0; }
 .settings-topbar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -695,18 +706,28 @@ body {
 
 .settings-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 2px 16px 20px;
+  padding: 2px 16px 16px;
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  gap: 12px;
+}
+
+.settings-scroll > * { flex: none; }
+
+/* Preserve native text selection and the WebKit edit menu inside the popover. */
+input[type="text"], input[type="url"], input[type="password"], textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
 }
 
 /* Bespoke Generated APUS Reflex Dive Hero Artwork Card */
 .apus-hero-card {
   position: relative;
-  height: 124px;
-  border-radius: 15px;
+  height: 44px;
+  border-radius: var(--radius-md);
   background: linear-gradient(155deg, #a6c2f5 0%, #f1f4fb 50%, #f5a67d 100%);
   overflow: hidden;
   flex-shrink: 0;
@@ -725,11 +746,9 @@ body {
 .apus-hero-overlay {
   position: absolute;
   inset: 0;
-  padding: 11px 13px;
+  padding: 7px 10px;
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  background: none;
+  align-items: center;
 }
 
 .apus-hero-badge {
@@ -757,25 +776,52 @@ body {
   place-items: center;
 }
 
-.apus-hero-tagline {
-  align-self: flex-start;
-  padding: 3px 8px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.86);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: var(--text-primary);
-  font-size: 10.5px;
-  font-weight: 560;
+.apus-hero-tagline { display: none; }
+
+.pick-section,
+#plannerFields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.engine-row {
+  display: grid;
+  grid-template-columns: minmax(70px, 24%) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
-.pick-section { display: flex; flex-direction: column; gap: 8px; }
-.pick-section h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
-.pick-sub { margin: 0; font-size: 12.5px; color: var(--text-secondary); }
-.pick-row { display: grid; grid-template-columns: 126px minmax(0, 1fr); gap: 8px; margin-top: 4px; }
+.engine-title h2 { margin: 0; font-size: 13px; line-height: 1.25; color: var(--text-primary); }
+.planner-title { border-top: 1px solid var(--border-subtle); padding-top: 10px; margin-top: 3px; }
+.key-entry { display: flex; align-items: center; min-width: 0; gap: 6px; }
+.key-entry .link-quiet { flex: none; }
+.engine-row [aria-invalid="true"] { border-color: var(--red); }
+
+.cli-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cli-choices button {
+  padding: 5px 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font: 11px/1.4 var(--font-sans);
+  cursor: pointer;
+}
+.cli-choices strong { font-weight: 600; font-size: 11.5px; }
+.cli-choices span { display: block; color: var(--text-secondary); }
+.cli-choices button:disabled { background: var(--bg-surface); color: var(--text-muted); cursor: default; }
+.cli-choices button:is([data-state="active"], [data-state="preferred"]) { background: var(--green-soft); }
+.cli-choices button:is([data-state="active"], [data-state="preferred"]) strong::before {
+  content: "✓ ";
+  color: var(--green);
+}
+.cli-choices button[data-state="pending"] { background: var(--coral-soft); border-color: var(--coral); }
+.cli-choices button[data-state="pending"] strong::before { content: "◷ "; color: var(--coral-solid); }
+.cli-choices button:enabled:hover { border-color: var(--coral); }
+#cliSummary[data-state="missing"] { color: var(--red); }
 
 .apple-select,
 .apple-input {
+  min-width: 0;
   width: 100%;
   height: 34px;
   padding: 0 10px;
@@ -799,8 +845,20 @@ body {
   box-shadow: 0 0 0 3px rgba(240, 84, 35, 0.12);
 }
 
-.pick-hint { margin: 0; font-size: 11.5px; color: var(--text-muted); }
-.pick-actions { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.pick-hint { margin: 0; font-size: 11.5px; color: var(--text-secondary); }
+.pick-hint:empty { display: none; }
+.pick-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+#configFeedback { min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); }
+#configFeedback[data-state="error"] { color: var(--red); }
+#btnSaveConfig:disabled { opacity: 0.65; cursor: wait; }
 
 .btn-coral {
   height: 34px;

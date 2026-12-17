@@ -1,0 +1,33 @@
+{
+  "afterPoll": true,
+  "afterReopen": true,
+  "autoTarget": true,
+  "claudeFound": true,
+  "cliPersisted": true,
+  "codexFound": true,
+  "codexSelected": true,
+  "copy": true,
+  "cut": true,
+  "focus": true,
+  "geminiAbsent": true,
+  "native": true,
+  "paste": true,
+  "pasteAgain": true,
+  "restored": true,
+  "selectAll": true,
+  "visibleWithoutAdvanced": true,
+  "exit": 0,
+  "foreground": [
+    [
+      0,
+      true
+    ],
+    [
+      0.0,
+      "owned"
+    ]
+  ],
+  "correct_file": true,
+  "cli_file": true,
+  "mode": "after"
+}

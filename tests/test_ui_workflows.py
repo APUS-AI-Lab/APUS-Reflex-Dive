@@ -50,9 +50,6 @@ def menu(tmp_path, monkeypatch):
         lambda: AppleSiliconProfile(True, "Test", 16, False, False, "demo"),
     )
     monkeypatch.setattr(ui, "provider_dicts", lambda cfg: [{"id": "codex", "available": True}])
-    monkeypatch.setattr(
-        ui, "SlowBrainPlanner", lambda cfg: SimpleNamespace(resolved_provider=lambda: cfg.planner_provider)
-    )
     client = SimpleNamespace(health=Mock(return_value=(True, ["demo"], 10.14)))
     monkeypatch.setattr(ui, "make_client", Mock(return_value=client))
     monkeypatch.setattr(ui, "MLXReflexClient", Mock(return_value=client))
@@ -188,6 +185,7 @@ def test_save_round_trip_keeps_or_clears_keys_without_exposing_them(menu):
     assert code == 200 and result["ok"] and result["path"] == str(menu.config)
     assert result["status"]["config_path"] == str(menu.config)
     assert result["status"]["config"]["has_api_key"]
+    assert result["status"]["config"]["has_planner_api_key"] is True
     stored = config.load_config()
     for key, value in settings.items():
         assert getattr(stored, key) == (value.strip() if isinstance(value, str) else value)
@@ -204,6 +202,7 @@ def test_save_round_trip_keeps_or_clears_keys_without_exposing_them(menu):
     )
     code, cleared = menu.call("/api/config", {"api_key": "", "planner_api_key": "  "})
     assert code == 200 and not cleared["status"]["config"]["has_api_key"]
+    assert cleared["status"]["config"]["has_planner_api_key"] is False
     assert config.load_config().api_key is None and config.load_config().planner_api_key is None
 
 
@@ -774,3 +773,35 @@ def test_stop_cannot_miss_a_background_process_while_it_is_being_registered(menu
         )
     assert not menu.rt.active_recipes()
     menu.children[0].terminate.assert_called_once()
+
+
+def test_automatic_target_owners_include_only_visible_permitted_user_windows(menu):
+    ui.list_windows.return_value = [
+        WIN,
+        replace(WIN, window_id=43, pid=50, title="Bank portal"),
+        replace(WIN, window_id=44, pid=51, title="1Password"),
+        replace(WIN, window_id=45, pid=52, on_screen=False),
+        replace(WIN, window_id=46, pid=53, bundle_id="ai.apus.reflexdive"),
+        replace(WIN, window_id=47, pid=54, title="Personal"),
+    ]
+    config.save_config(config.Config(privacy_policies={"personal": "read_only"}))
+    status, snap = menu.call("/api/windows")
+    assert status == 200 and snap["auto_owners"] == {"42": 23}
+    assert {w["window_id"] for w in snap["windows"]}.isdisjoint({44, 45, 46})
+    assert not any("1Password" in str(w) for w in snap["windows"])
+    menu.client.health.assert_not_called()
+
+
+@pytest.mark.parametrize("configured,resolved", [("auto", "codex"), ("claude", "none"), ("codex", "codex")])
+def test_planner_status_uses_one_cli_discovery_snapshot(menu, monkeypatch, configured, resolved):
+    config.save_config(config.Config(planner_provider=configured))
+    probe = Mock(
+        return_value=[
+            {"id": "codex", "kind": "cli", "available": True, "preferred": configured == "auto"},
+            {"id": "claude", "kind": "cli", "available": False},
+        ]
+    )
+    monkeypatch.setattr(ui, "provider_dicts", probe)
+    status, body = menu.call("/api/status")
+    assert status == 200 and body["config"]["planner_resolved"] == resolved
+    probe.assert_called_once()

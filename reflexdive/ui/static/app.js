@@ -35,6 +35,8 @@
       task_window_closed: "目标窗口已不可见，请重新选择。",
       task_windows_error: "无法读取窗口列表，恢复连接后请重新选择。",
       window_label: "选择目标窗口",
+      window_auto: "自动",
+      window_follow: "自动选择当前窗口",
       task_mode: "执行模式",
       task_mouse_active: "已授权前台指针，请将目标窗口保持在前台。",
       task_wait_background: "可收起面板，任务会在后台继续。",
@@ -117,23 +119,57 @@
       btn_back: "返回",
       settings_title: "设置",
       hero_tagline: "Reflex-First · 零抢焦点 macOS 视觉第六感",
-      pick_title: "选择模型",
+      cfg_custom: "自定义 API · 自动协议",
+      cfg_backend_auto: "自动 · 远程优先",
+      cfg_mlx_mode: "MLX 模式",
+      cfg_mlx_auto: "自动 · 优先 HTTP",
+      cfg_mlx_http: "HTTP 服务",
+      cfg_inprocess: "进程内运行",
+      cfg_api_key: "API 密钥",
+      cfg_planner_api: "自定义 API · OpenAI 兼容",
+      cfg_model_ph: "服务上的模型名称",
+      cfg_clear: "清除",
+      cfg_undo: "撤销",
+      cfg_removed: "保存后移除旧密钥",
+      cfg_remote_hint: "填入决策服务的 URL 和模型名称。",
+      cfg_auto_hint: "自动选择决策服务，以下配置用于远程调用。",
+      cfg_local_hint: "MLX 直接在本机运行，无需 API 地址。",
+      cfg_planner_hint: "规划器单独配置，密钥与决策服务分开保存。",
+      cfg_auto_plan: "如需填写 URL，请选择「自定义 API」。",
+      cfg_local_plan: "使用本机模型规划。",
+      cfg_cli_hint: "使用本机 CLI，无需填写 API 地址。",
+      cfg_unsaved: "尚未保存",
+      cfg_saving: "正在保存…",
+      cfg_invalid_url: "请输入有效的 HTTP(S) 地址，不含账号、参数或片段。",
+      cfg_missing_model: "请填写模型名称。",
+      cfg_replace_key: "服务地址已变，请输入新密钥或选择清除。",
+      cfg_cli_auth: "本机 CLI · 仅检查可执行文件，登录状态未验证。",
+      cfg_cli_unavailable: "未检测到可执行文件，请安装或切换 CLI。",
+      cfg_cli_preferred: "自动首选",
+      cfg_cli_active: "已激活",
+      cfg_cli_available: "可用",
+      cfg_cli_missing: "未检测到",
+      cfg_cli_unknown: "检测中",
+      cfg_cli_pending: "待保存",
+      cfg_cli_no_match: "本机尚未检测到可执行的 CLI。",
+      cfg_cli_inactive: "已配置，未启用",
+      pick_title: "决策模型",
       pick_sub: "任何本机或云端模型都可用，密钥仅保存在你的 Mac 本地。",
       prov_mlx: "本地 MLX",
       prov_ollama: "本地 Ollama",
-      hint_mlx: "本机 Apple Silicon 离线推理，零网络、零费用。",
+      hint_mlx: "通过 HTTP 连接 MLX 服务，可切换至进程内运行。",
       hint_apus: "直连 APUS-Reflex 毫秒级多模态决策端点。",
       hint_typesafe: "接入 TypeSafe AI Jev 即时视觉决策接口。",
       hint_google: "接入 Google Gemini Decisions API。",
       hint_openai: "接入 OpenAI Decisions 接口。",
       hint_openrouter: "通过 OpenRouter 路由至视觉决策模型。",
-      hint_ollama: "连接本机 Ollama 服务（http://127.0.0.1:11434）。",
-      ph_key_saved: "••••••••（已保存，输入以替换）",
+      hint_ollama: "连接 Ollama 服务，可修改地址。",
+      ph_key_saved: "已保存，留空保留",
       ph_key_apus: "API Key（本地隧道可留空）",
       ph_key_generic: "输入 API Key",
       btn_save_connect: "保存并连接",
       btn_saved: "已保存",
-      msg_connected: "连接成功",
+      msg_connected: "已保存 · 决策服务在线",
       msg_saved: "已保存配置",
       disc_perms: "权限检查与离线语音",
       perm_ready: "已全部就绪",
@@ -189,12 +225,12 @@
       disc_adv: "高级选项与社区 YAML",
       disc_adv_meta: "语言 · 安全 · 导入",
       lbl_language: "界面语言 (Language)",
-      lbl_custom_url: "自定义端点 URL",
-      lbl_custom_model: "自定义模型名",
+      lbl_custom_url: "API URL",
+      lbl_custom_model: "模型名称",
       lbl_safety: "安全刹车阈值",
-      lbl_planner: "多步慢脑（本机 CLI）",
-      pl_auto: "自动探测（Claude / Codex / Gemini / MLX）",
-      pl_none: "禁用慢脑",
+      lbl_planner: "规划器",
+      pl_auto: "自动选择",
+      pl_none: "禁用规划器",
       lbl_yaml: "导入社区 YAML 场景包",
       btn_import_yaml: "+ 选择 .yaml",
       btn_bridge: "启动 :8787 网关",
@@ -237,6 +273,8 @@
       task_window_closed: "The target is no longer visible. Choose a window again.",
       task_windows_error: "Window list unavailable. Choose a window after reconnecting.",
       window_label: "Target window",
+      window_auto: "Auto",
+      window_follow: "Use the active window",
       task_mode: "Execution mode",
       task_mouse_active: "Pointer access granted. Keep the target window in front.",
       task_wait_background: "You can close this panel. The task will continue in the background.",
@@ -319,23 +357,57 @@
       btn_back: "Back",
       settings_title: "Settings",
       hero_tagline: "Reflex-First · Zero-Focus-Steal Sixth Sense",
-      pick_title: "Pick a model",
+      cfg_custom: "Custom API · Auto protocol",
+      cfg_backend_auto: "Auto · Remote first",
+      cfg_mlx_mode: "MLX mode",
+      cfg_mlx_auto: "Auto · HTTP first",
+      cfg_mlx_http: "HTTP server",
+      cfg_inprocess: "In process",
+      cfg_api_key: "API key",
+      cfg_planner_api: "Custom · OpenAI compatible",
+      cfg_model_ph: "Model ID",
+      cfg_clear: "Clear",
+      cfg_undo: "Undo",
+      cfg_removed: "Removed on save",
+      cfg_remote_hint: "Enter the decision service URL and model ID.",
+      cfg_auto_hint: "Automatic selection uses these settings for remote calls.",
+      cfg_local_hint: "MLX runs on this Mac without a server URL.",
+      cfg_planner_hint: "The planner has its own API key.",
+      cfg_auto_plan: "Select Custom to enter an API URL.",
+      cfg_local_plan: "Plan with a local model.",
+      cfg_cli_hint: "Local CLI · No API URL needed.",
+      cfg_unsaved: "Unsaved changes",
+      cfg_saving: "Saving…",
+      cfg_invalid_url: "Use an HTTP(S) URL without credentials, query or fragment.",
+      cfg_missing_model: "Enter a model ID.",
+      cfg_replace_key: "Address changed. Enter a new key or choose Clear.",
+      cfg_cli_auth: "Local CLIs · Executables detected. Sign-in unverified.",
+      cfg_cli_unavailable: "Executable not found. Install it or switch CLIs.",
+      cfg_cli_preferred: "Auto pick",
+      cfg_cli_active: "Selected",
+      cfg_cli_available: "Available",
+      cfg_cli_missing: "Not found",
+      cfg_cli_unknown: "Checking",
+      cfg_cli_pending: "Unsaved",
+      cfg_cli_no_match: "No local CLI executable detected.",
+      cfg_cli_inactive: "Set, inactive",
+      pick_title: "Decision",
       pick_sub: "Any local or cloud model works. Keys stay strictly on this Mac.",
       prov_mlx: "Local MLX",
       prov_ollama: "Local Ollama",
-      hint_mlx: "On-device Apple Silicon MLX inference — $0, offline.",
+      hint_mlx: "Use MLX over HTTP or run it in process.",
       hint_apus: "Direct sub-second APUS-Reflex multimodal endpoint.",
       hint_typesafe: "TypeSafe AI Jev instant decision endpoint.",
       hint_google: "Google Gemini Decisions API endpoint.",
       hint_openai: "OpenAI Decisions API endpoint.",
       hint_openrouter: "Route decision calls via OpenRouter.",
-      hint_ollama: "Connect local Ollama server (http://127.0.0.1:11434).",
-      ph_key_saved: "•••••••• (saved; enter to replace)",
+      hint_ollama: "Connect to an Ollama server.",
+      ph_key_saved: "Saved · Leave blank to keep",
       ph_key_apus: "API Key (optional for local tunnel)",
       ph_key_generic: "Enter API Key",
       btn_save_connect: "Save & Connect",
       btn_saved: "Saved",
-      msg_connected: "Connected",
+      msg_connected: "Saved · Decision service online",
       msg_saved: "Configuration saved",
       disc_perms: "Permissions & Voice",
       perm_ready: "All ready",
@@ -391,12 +463,12 @@
       disc_adv: "Advanced & YAML",
       disc_adv_meta: "Lang · Safety · YAML",
       lbl_language: "Language",
-      lbl_custom_url: "Custom Endpoint URL",
-      lbl_custom_model: "Custom Model ID",
+      lbl_custom_url: "API URL",
+      lbl_custom_model: "Model ID",
       lbl_safety: "Safety Brake Sensitivity",
-      lbl_planner: "Multi-step Slow Brain (Local CLI)",
-      pl_auto: "Auto-detect (Claude / Codex / Gemini / MLX)",
-      pl_none: "Fast Reflex only",
+      lbl_planner: "Planner",
+      pl_auto: "Automatic",
+      pl_none: "Disable planner",
       lbl_yaml: "Import Community YAML Recipe",
       btn_import_yaml: "+ Pick .yaml",
       btn_bridge: "Start :8787 Bridge",
@@ -439,6 +511,8 @@
       task_window_closed: "対象が見えなくなりました。ウインドウを選び直してください。",
       task_windows_error: "ウインドウ一覧を取得できません。接続後に選び直してください。",
       window_label: "対象ウィンドウ",
+      window_auto: "自動",
+      window_follow: "現在のウインドウを自動選択",
       task_mode: "実行モード",
       task_mouse_active: "ポインタの使用を許可済みです。対象を最前面にしてください。",
       task_wait_background: "パネルを閉じても裏で実行を続けます。",
@@ -521,23 +595,57 @@
       btn_back: "戻る",
       settings_title: "設定",
       hero_tagline: "Reflex-First · カーソルを奪わない macOS 第六感",
-      pick_title: "モデルを選択",
+      cfg_custom: "カスタム API · 自動判定",
+      cfg_backend_auto: "自動 · リモート優先",
+      cfg_mlx_mode: "MLX モード",
+      cfg_mlx_auto: "自動 · HTTP 優先",
+      cfg_mlx_http: "HTTP サーバー",
+      cfg_inprocess: "プロセス内",
+      cfg_api_key: "API キー",
+      cfg_planner_api: "カスタム API · OpenAI 互換",
+      cfg_model_ph: "モデル名",
+      cfg_clear: "削除",
+      cfg_undo: "戻す",
+      cfg_removed: "保存時に削除",
+      cfg_remote_hint: "判定サービスの URL とモデル名を入力してください。",
+      cfg_auto_hint: "自動選択のリモート接続に使います。",
+      cfg_local_hint: "MLX はこの Mac 上で動作します。URL は不要です。",
+      cfg_planner_hint: "計画用の API キーは別に保存します。",
+      cfg_auto_plan: "URL を入力するにはカスタム API を選択します。",
+      cfg_local_plan: "ローカルモデルで計画します。",
+      cfg_cli_hint: "ローカル CLI に URL は不要です。",
+      cfg_unsaved: "未保存",
+      cfg_saving: "保存中…",
+      cfg_invalid_url: "認証情報、クエリ、フラグメントのない HTTP(S) URL を入力してください。",
+      cfg_missing_model: "モデル名を入力してください。",
+      cfg_replace_key: "接続先が変わりました。キーを再入力するか削除してください。",
+      cfg_cli_auth: "ローカル CLI · 実行ファイルのみ確認。ログインは未確認です。",
+      cfg_cli_unavailable: "実行ファイルが見つかりません。インストールするか別の CLI を選択してください。",
+      cfg_cli_preferred: "自動優先",
+      cfg_cli_active: "選択済み",
+      cfg_cli_available: "利用可能",
+      cfg_cli_missing: "未検出",
+      cfg_cli_unknown: "確認中",
+      cfg_cli_pending: "保存待ち",
+      cfg_cli_no_match: "ローカル CLI が見つかりません。",
+      cfg_cli_inactive: "設定済み・無効",
+      pick_title: "判定モデル",
       pick_sub: "ローカル MLX もクラウドも利用可能。API キーはこの Mac 内のみ保存。",
       prov_mlx: "ローカル MLX",
       prov_ollama: "ローカル Ollama",
-      hint_mlx: "Apple Silicon オフライン推論（無料・通信不要）。",
+      hint_mlx: "HTTP 経由またはプロセス内で MLX を使えます。",
       hint_apus: "APUS-Reflex 超高速マルチモーダル決定 API。",
       hint_typesafe: "TypeSafe AI Jev 決定エンドポイント。",
       hint_google: "Google Gemini Decisions API。",
       hint_openai: "OpenAI Decisions API。",
       hint_openrouter: "OpenRouter 経由で視覚モデルに接続。",
-      hint_ollama: "ローカル Ollama (http://127.0.0.1:11434)。",
-      ph_key_saved: "••••••••（保存済み・上書き入力可）",
+      hint_ollama: "Ollama サーバーに接続します。",
+      ph_key_saved: "保存済み · 空欄で保持",
       ph_key_apus: "API キー（ローカル接続時は空欄可）",
       ph_key_generic: "API キーを入力",
       btn_save_connect: "保存して接続",
       btn_saved: "保存済",
-      msg_connected: "接続しました",
+      msg_connected: "保存済み · 判定サービス接続中",
       msg_saved: "設定を保存しました",
       disc_perms: "権限とオフライン音声",
       perm_ready: "準備完了",
@@ -593,12 +701,12 @@
       disc_adv: "詳細設定・YAML",
       disc_adv_meta: "言語 · 安全 · YAML",
       lbl_language: "表示言語 (Language)",
-      lbl_custom_url: "カスタム URL",
-      lbl_custom_model: "カスタムモデル名",
+      lbl_custom_url: "API URL",
+      lbl_custom_model: "モデル名",
       lbl_safety: "安全ブレーキ感度",
-      lbl_planner: "複数ステップ計画（ローカル CLI）",
-      pl_auto: "自動検出（Claude / Codex / Gemini / MLX）",
-      pl_none: "高速 Reflex のみ",
+      lbl_planner: "プランナー",
+      pl_auto: "自動選択",
+      pl_none: "無効",
       lbl_yaml: "コミュニティ YAML をインポート",
       btn_import_yaml: "+ .yaml を選択",
       btn_bridge: ":8787 ゲートウェイ開始",
@@ -641,6 +749,8 @@
       task_window_closed: "대상 창이 보이지 않습니다. 다시 선택하세요.",
       task_windows_error: "창 목록을 읽을 수 없습니다. 다시 연결한 후 창을 선택하세요.",
       window_label: "대상 창",
+      window_auto: "자동",
+      window_follow: "현재 창 자동 선택",
       task_mode: "실행 모드",
       task_mouse_active: "커서 사용을 허용했습니다. 대상 창을 맨 앞에 두세요.",
       task_wait_background: "패널을 닫아도 작업이 백그라운드에서 계속됩니다.",
@@ -723,23 +833,57 @@
       btn_back: "뒤로",
       settings_title: "설정",
       hero_tagline: "Reflex-First · 커서를 뺏지 않는 macOS 제6감",
-      pick_title: "모델 선택",
+      cfg_custom: "사용자 API · 자동 감지",
+      cfg_backend_auto: "자동 · 원격 우선",
+      cfg_mlx_mode: "MLX 모드",
+      cfg_mlx_auto: "자동 · HTTP 우선",
+      cfg_mlx_http: "HTTP 서버",
+      cfg_inprocess: "프로세스 내 실행",
+      cfg_api_key: "API 키",
+      cfg_planner_api: "사용자 API · OpenAI 호환",
+      cfg_model_ph: "모델 이름",
+      cfg_clear: "삭제",
+      cfg_undo: "취소",
+      cfg_removed: "저장 시 삭제",
+      cfg_remote_hint: "판단 서비스 URL과 모델 이름을 입력하세요.",
+      cfg_auto_hint: "자동 선택 중 원격 호출에 적용됩니다.",
+      cfg_local_hint: "MLX가 이 Mac에서 직접 실행되어 URL이 필요 없습니다.",
+      cfg_planner_hint: "플래너 API 키는 따로 저장됩니다.",
+      cfg_auto_plan: "URL을 입력하려면 사용자 API를 선택하세요.",
+      cfg_local_plan: "로컬 모델로 계획합니다.",
+      cfg_cli_hint: "로컬 CLI는 API URL이 필요 없습니다.",
+      cfg_unsaved: "저장되지 않음",
+      cfg_saving: "저장 중…",
+      cfg_invalid_url: "인증 정보, 쿼리, 프래그먼트 없는 HTTP(S) URL을 입력하세요.",
+      cfg_missing_model: "모델 이름을 입력하세요.",
+      cfg_replace_key: "주소가 변경되었습니다. 새 키를 입력하거나 삭제하세요.",
+      cfg_cli_auth: "로컬 CLI · 실행 파일만 확인하며 로그인은 확인하지 않았습니다.",
+      cfg_cli_unavailable: "실행 파일이 없습니다. 설치하거나 다른 CLI를 선택하세요.",
+      cfg_cli_preferred: "자동 우선",
+      cfg_cli_active: "활성",
+      cfg_cli_available: "사용 가능",
+      cfg_cli_missing: "감지 안 됨",
+      cfg_cli_unknown: "확인 중",
+      cfg_cli_pending: "저장 대기",
+      cfg_cli_no_match: "로컬 CLI 실행 파일이 감지되지 않았습니다.",
+      cfg_cli_inactive: "설정됨 · 비활성",
+      pick_title: "판단 모델",
       pick_sub: "로컬 MLX와 클라우드 모두 지원합니다. 키는 이 Mac에만 보관됩니다.",
       prov_mlx: "로컬 MLX",
       prov_ollama: "로컬 Ollama",
-      hint_mlx: "Apple Silicon 온디바이스 오프라인 추론 (무료).",
+      hint_mlx: "MLX를 HTTP 또는 프로세스 내에서 실행합니다.",
       hint_apus: "APUS-Reflex 초고속 멀티모달 결정 엔드포인트.",
       hint_typesafe: "TypeSafe AI Jev 결정 엔드포인트.",
       hint_google: "Google Gemini Decisions API.",
       hint_openai: "OpenAI Decisions API.",
       hint_openrouter: "OpenRouter를 통한 시각 모델 연결.",
-      hint_ollama: "로컬 Ollama 서버 (http://127.0.0.1:11434).",
-      ph_key_saved: "•••••••• (저장됨 · 교체 시 입력)",
+      hint_ollama: "Ollama 서버에 연결합니다.",
+      ph_key_saved: "저장됨 · 비워 두면 유지",
       ph_key_apus: "API 키 (로컬 터널은 비워두기)",
       ph_key_generic: "API 키 입력",
       btn_save_connect: "저장 및 연결",
       btn_saved: "저장됨",
-      msg_connected: "연결 성공",
+      msg_connected: "저장됨 · 판단 서비스 연결됨",
       msg_saved: "설정이 저장되었습니다",
       disc_perms: "권한 확인 및 오프라인 음성",
       perm_ready: "모두 준비됨",
@@ -795,12 +939,12 @@
       disc_adv: "고급 옵션 및 YAML",
       disc_adv_meta: "언어 · 안전 · YAML",
       lbl_language: "언어 (Language)",
-      lbl_custom_url: "사용자 지정 URL",
-      lbl_custom_model: "사용자 지정 모델명",
+      lbl_custom_url: "API URL",
+      lbl_custom_model: "모델 이름",
       lbl_safety: "안전 브레이크 민감도",
-      lbl_planner: "다단계 플래너 (로컬 CLI)",
-      pl_auto: "자동 감지 (Claude / Codex / Gemini / MLX)",
-      pl_none: "고속 Reflex 전용",
+      lbl_planner: "플래너",
+      pl_auto: "자동 선택",
+      pl_none: "사용 안 함",
       lbl_yaml: "커뮤니티 YAML 장면 가져오기",
       btn_import_yaml: "+ .yaml 선택",
       btn_bridge: ":8787 브리지 시작",
@@ -849,24 +993,26 @@
     setExecMode(execMode);
     if (state) {
       renderStatus(state);
-      syncProviderInput($("selProviderPreset").value, state.config);
     } else {
       $("healthText").textContent = t("status_ready");
       $("permSummaryMeta").textContent = t("perm_checking");
       renderChecklist({});
-      syncProviderInput($("selProviderPreset").value, null);
+      if (!shownProvider) loadSettings({});
     }
+    renderSettingLabels();
     if (tourIndex >= 0) renderTourStep(tourIndex);
   }
 
   const PROVIDER_DEFAULTS = {
-    mlx: { backend: "mlx", hintKey: "hint_mlx", isKey: false },
-    apus: { backend: "remote", protocol: "apus", url: "http://127.0.0.1:8100", model: "APUS-Reflex2.1", hintKey: "hint_apus", isKey: true },
-    typesafe: { backend: "remote", protocol: "typesafe", url: "https://api.typesafe.ai/v1", model: "jev-latest", hintKey: "hint_typesafe", isKey: true },
-    google: { backend: "remote", protocol: "google", url: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-decision-1", hintKey: "hint_google", isKey: true },
-    openai: { backend: "remote", protocol: "openai", url: "https://api.openai.com/v1", model: "gpt-6-luna", hintKey: "hint_openai", isKey: true },
-    openrouter: { backend: "remote", protocol: "openrouter", url: "https://openrouter.ai/api/v1", model: "typesafe/jev-1.14", hintKey: "hint_openrouter", isKey: true },
-    ollama: { backend: "ollama", hintKey: "hint_ollama", isKey: false },
+    remote: { backend: "remote", protocol: "auto", hintKey: "cfg_remote_hint" },
+    auto: { backend: "auto", hintKey: "cfg_auto_hint" },
+    mlx: { backend: "mlx", hintKey: "hint_mlx" },
+    apus: { backend: "remote", protocol: "apus", url: "http://127.0.0.1:8100", model: "APUS-Reflex2.1", hintKey: "hint_apus" },
+    typesafe: { backend: "remote", protocol: "typesafe", url: "https://api.typesafe.ai/v1", model: "jev-latest", hintKey: "hint_typesafe" },
+    google: { backend: "remote", protocol: "google", url: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-decision-1", hintKey: "hint_google" },
+    openai: { backend: "remote", protocol: "openai", url: "https://api.openai.com/v1", model: "gpt-6-luna", hintKey: "hint_openai" },
+    openrouter: { backend: "remote", protocol: "openrouter", url: "https://openrouter.ai/api/v1", model: "typesafe/jev-1.14", hintKey: "hint_openrouter" },
+    ollama: { backend: "ollama", hintKey: "hint_ollama" },
   };
 
   const SCENE_ACTIVE_KEY = {
@@ -1003,28 +1149,215 @@
     }
   });
 
-  function syncProviderInput(provKey, cfg = null) {
-    const meta = PROVIDER_DEFAULTS[provKey] || PROVIDER_DEFAULTS.apus;
-    const inp = $("inpPrimaryValue");
-    inp.type = meta.isKey ? "password" : "text";
-    $("pickHint").textContent = t(meta.hintKey);
-    if (provKey === "mlx") {
-      inp.placeholder = "mlx-community/Qwen2.5-VL-7B-Instruct-4bit";
-      inp.value = (cfg && cfg.mlx_model) || recommendedMlx;
-    } else if (provKey === "ollama") {
-      inp.placeholder = "qwen2.5vl:7b";
-      inp.value = (cfg && cfg.ollama_model) || "qwen2.5vl:7b";
-    } else {
-      inp.value = "";
-      inp.placeholder = cfg && cfg.has_api_key ? t("ph_key_saved") : provKey === "apus" ? t("ph_key_apus") : t("ph_key_generic");
-      if (meta.url) $("inpRemoteUrl").value = meta.url;
-      if (meta.model) $("inpRemoteModel").value = meta.model;
+  // The live form owns unsaved values. Never store keys in provider drafts or localStorage.
+  const decisionKey = {
+    input: "inpPrimaryValue", url: "inpRemoteUrl", clear: "clearDecisionKey",
+    saved: "has_api_key", endpoint: "reflex_url",
+  };
+  const plannerKey = {
+    input: "inpPlannerKey", url: "inpPlannerUrl", clear: "clearPlannerKey",
+    saved: "has_planner_api_key", endpoint: "planner_url",
+  };
+  const providerDrafts = new Map();
+  let settingsBase = {};
+  let shownProvider = "";
+  let draftRevision = 0;
+  let dirty = false;
+  let saving = false;
+
+  function originOf(raw) {
+    const value = (raw || "").trim();
+    if (!/^https?:\/\/[^/]/i.test(value) || /[\s\\@?#]/.test(value)) return "";
+    try {
+      const url = new URL(value);
+      return url.hostname && url.port !== "0" ? url.origin : "";
+    } catch (_err) {
+      return "";
     }
   }
 
+  function feedback(text, failed = false) {
+    $("configFeedback").textContent = text;
+    $("configFeedback").dataset.state = failed ? "error" : "";
+  }
+
+  function markEdited() {
+    dirty = true;
+    draftRevision++;
+    feedback(t("cfg_unsaved"));
+  }
+
+  function resetKey(slot) {
+    $(slot.input).value = "";
+    slot.enteredAt = "";
+    slot.remove = false;
+  }
+
+  const cliNames = { codex: "Codex", claude: "Claude Code", gemini: "Gemini" };
+
+  function cliInfo(id) {
+    return state?.providers?.find(p => p.kind === "cli" && p.id === id);
+  }
+
+  function cliAvailable(id) {
+    const info = cliInfo(id);
+    return info?.available === true && info.executable !== false;
+  }
+
+  function renderCliChoices() {
+    const saved = state?.config?.planner_provider || "auto";
+    const resolved = state?.config?.planner_resolved;
+    const draft = $("selPlanner").value;
+    const summary = $("cliSummary");
+    let anyAvailable = false;
+    let missing = "";
+    for (const [id, name] of Object.entries(cliNames)) {
+      const suffix = name.split(" ")[0];
+      const button = $("cli" + suffix);
+      const info = cliInfo(id);
+      const available = cliAvailable(id);
+      const selected = saved === id;
+      const preferred = saved === "auto" && (resolved ? resolved === id : info?.preferred);
+      const active = selected && (resolved ? resolved === id : info?.selected);
+      const pending = draft === id && !selected;
+      const status = !info ? "unknown" : !available ? "missing" : pending ? "pending" :
+        active ? "active" : preferred ? "preferred" : selected ? "inactive" : "available";
+      const label = {
+        active: "cfg_cli_active", available: "cfg_cli_available", preferred: "cfg_cli_preferred",
+        missing: "cfg_cli_missing", unknown: "cfg_cli_unknown", pending: "cfg_cli_pending",
+        inactive: "cfg_cli_inactive",
+      }[status];
+      button.dataset.state = status;
+      button.disabled = $("optCli" + suffix).disabled = !available;
+      button.setAttribute("aria-pressed", String(available && (pending || (draft === saved && (active || preferred)))));
+      $("cli" + suffix + "State").textContent = t(label);
+      anyAvailable ||= available;
+      if (info && !available && (selected || pending)) missing = name;
+    }
+    summary.dataset.state = missing ? "missing" : "";
+    summary.textContent = missing ? missing + " · " + t("cfg_cli_unavailable") :
+      t(anyAvailable ? "cfg_cli_auth" : state?.providers ? "cfg_cli_no_match" : "cfg_cli_unknown");
+  }
+
+  function renderSettingLabels() {
+    const provider = $("selProviderPreset").value;
+    const remote = provider !== "mlx" && provider !== "ollama";
+    const inProcess = provider === "mlx" && $("selMlxMode").value === "inprocess";
+    $("mlxModeRow").hidden = provider !== "mlx";
+    $("decisionUrlRow").hidden = inProcess;
+    $("decisionKeyRow").hidden = !remote;
+    $("inpRemoteUrl").disabled = inProcess;
+    $("inpRemoteModel").placeholder = t("cfg_model_ph");
+    $("inpPlannerModel").placeholder = t("cfg_model_ph");
+    $("pickHint").textContent = t(inProcess ? "cfg_local_hint" : PROVIDER_DEFAULTS[provider]?.hintKey || "cfg_remote_hint");
+    const planner = $("selPlanner").value;
+    $("plannerFields").hidden = planner !== "openai";
+    renderCliChoices();
+    const hints = { openai: "cfg_planner_hint", auto: "cfg_auto_plan", mlx: "cfg_local_plan", ollama: "cfg_local_plan" };
+    $("plannerHint").textContent = planner === "none" ? "" : t(hints[planner] || "cfg_cli_hint");
+    for (const slot of [decisionKey, plannerKey]) {
+      const hasKey = Boolean(settingsBase[slot.saved]);
+      const same = originOf(settingsBase[slot.endpoint]) === originOf($(slot.url).value);
+      const clear = $(slot.clear);
+      clear.hidden = !hasKey;
+      clear.setAttribute("aria-pressed", String(Boolean(slot.remove)));
+      clear.textContent = t(slot.remove ? "cfg_undo" : "cfg_clear");
+      $(slot.input).placeholder = t(slot.remove ? "cfg_removed" : hasKey && same ? "ph_key_saved" :
+        slot === decisionKey && provider === "apus" ? "ph_key_apus" : "ph_key_generic");
+    }
+    if (dirty && $("configFeedback").dataset.state !== "error") feedback(t("cfg_unsaved"));
+  }
+
+  function showProvider(provider) {
+    const cfg = settingsBase;
+    const preset = PROVIDER_DEFAULTS[provider];
+    const useStored = provider === "auto" || provider === "remote" || provider === cfg.remote_protocol;
+    let url = useStored ? cfg.reflex_url : preset.url;
+    let model = useStored ? cfg.reflex_model : preset.model;
+    if (provider === "mlx") {
+      url = cfg.mlx_url || "http://127.0.0.1:8080/v1";
+      model = cfg.mlx_model || recommendedMlx;
+    } else if (provider === "ollama") {
+      url = cfg.ollama_url || "http://127.0.0.1:11434";
+      model = cfg.ollama_model || "qwen2.5vl:7b";
+    }
+    const draft = providerDrafts.get(provider);
+    $("selProviderPreset").value = shownProvider = provider;
+    $("inpRemoteUrl").value = draft?.url ?? (url || PROVIDER_DEFAULTS.apus.url);
+    $("inpRemoteModel").value = draft?.model ?? (model || PROVIDER_DEFAULTS.apus.model);
+    resetKey(decisionKey);
+  }
+
+  function loadSettings(cfg) {
+    if (dirty || saving) return;
+    if (shownProvider && JSON.stringify(settingsBase) === JSON.stringify(cfg)) return;
+    settingsBase = cfg;
+    providerDrafts.clear();
+    const remote = PROVIDER_DEFAULTS[cfg.remote_protocol]?.backend === "remote" ? cfg.remote_protocol : "remote";
+    showProvider(["mlx", "ollama", "auto"].includes(cfg.backend) ? cfg.backend : remote);
+    $("selMlxMode").value = cfg.mlx_mode || "auto";
+    $("selPlanner").value = cfg.planner_provider || "auto";
+    $("inpPlannerUrl").value = cfg.planner_url || "";
+    $("inpPlannerModel").value = cfg.planner_model || "";
+    resetKey(plannerKey);
+    $("rngRisk").value = String(cfg.risk_threshold ?? 0.45);
+    $("lblRiskSummary").textContent = Number($("rngRisk").value).toFixed(2);
+    renderSettingLabels();
+  }
+
   $("selProviderPreset").addEventListener("change", (e) => {
-    syncProviderInput(e.target.value, state ? state.config : null);
+    providerDrafts.set(shownProvider, { url: $("inpRemoteUrl").value, model: $("inpRemoteModel").value });
+    showProvider(e.target.value);
+    markEdited();
+    renderSettingLabels();
   });
+  $("selMlxMode").addEventListener("change", () => {
+    markEdited();
+    renderSettingLabels();
+  });
+  function selectPlanner() {
+    resetKey(plannerKey);
+    markEdited();
+    renderSettingLabels();
+  }
+  $("selPlanner").addEventListener("change", selectPlanner);
+  for (const [id, name] of Object.entries(cliNames)) {
+    $("cli" + name.split(" ")[0]).addEventListener("click", () => {
+      if (!cliAvailable(id) || $("selPlanner").value === id) return;
+      $("selPlanner").value = id;
+      selectPlanner();
+    });
+  }
+  for (const id of ["inpRemoteModel", "inpPlannerModel"]) {
+    $(id).addEventListener("input", () => {
+      $(id).setAttribute("aria-invalid", "false");
+      markEdited();
+    });
+  }
+  for (const slot of [decisionKey, plannerKey]) {
+    $(slot.url).addEventListener("input", () => {
+      $(slot.url).setAttribute("aria-invalid", "false");
+      const origin = originOf($(slot.url).value);
+      if (origin && slot.enteredAt && origin !== slot.enteredAt) resetKey(slot);
+      markEdited();
+      renderSettingLabels();
+    });
+    $(slot.input).addEventListener("input", () => {
+      $(slot.input).setAttribute("aria-invalid", "false");
+      slot.remove = false;
+      slot.enteredAt = originOf($(slot.url).value);
+      markEdited();
+      renderSettingLabels();
+    });
+    $(slot.clear).addEventListener("click", () => {
+      const remove = !slot.remove;
+      resetKey(slot);
+      slot.remove = remove;
+      $(slot.input).setAttribute("aria-invalid", "false");
+      markEdited();
+      renderSettingLabels();
+    });
+  }
 
   function renderChecklist(active) {
     const activeMap = active || {};
@@ -1141,12 +1474,45 @@
     });
   }
 
-  function renderWindows(windows) {
+  // A native focus hint is valid for one popover opening. Polling never
+  // upgrades an arbitrary first item into a new target after a window disappears.
+  let openingTarget = null;
+  let automatic = null;
+  let manual = false;
+  let pendingSelection = false;
+
+  window.reflexDiveDidOpen = (id, pid) => {
+    openingTarget = Number.isSafeInteger(id) && id > 0 && Number.isSafeInteger(pid) && pid > 0
+      ? { id: String(id), pid } : null;
+    if (!manual && !taskPanel.bound) {
+      selectedWindow = $("selTargetWindow").value = "";
+      automatic = null;
+      pendingSelection = Boolean(openingTarget);
+      taskPanel.targetChanged();
+    }
+    return loadAll(false);
+  };
+
+  function renderWindows(windows, owners = {}) {
     const sel = $("selTargetWindow");
     const previous = sel.selectedOptions[0];
     const available = Array.isArray(windows);
     const choices = (available ? windows : []).filter(w => Number.isSafeInteger(w.window_id) && w.window_id > 0);
-    const names = choices.map(w => [w.app_name, w.title, "#" + w.window_id].filter(Boolean).join(" · "));
+    const valid = hint => hint && owners[hint.id] === hint.pid &&
+      choices.some(w => String(w.window_id) === hint.id);
+    if (!valid(openingTarget)) openingTarget = null;
+    if (pendingSelection && !manual && !taskPanel.bound) {
+      automatic = openingTarget;
+      selectedWindow = automatic?.id || "";
+    }
+    pendingSelection = false;
+    const lost = automatic && !valid(automatic);
+    if (lost) automatic = null;
+    sel.options[0].textContent = t(openingTarget ? "window_follow" : "window_label");
+    const names = choices.map(w =>
+      [automatic?.id === String(w.window_id) ? t("window_auto") : "", w.app_name, w.title, "#" + w.window_id]
+        .filter(Boolean).join(" · "));
+
     const unchanged = sel.options.length === choices.length + 1 && choices.every((w, i) =>
       sel.options[i + 1].value === String(w.window_id) && sel.options[i + 1].textContent === names[i]
     );
@@ -1155,7 +1521,9 @@
       choices.forEach((w, i) => sel.appendChild(new Option(names[i], String(w.window_id))));
     }
     sel.value = selectedWindow;
-    if (!available || sel.selectedIndex < 0) {
+    if (!available || lost || sel.selectedIndex < 0) {
+      manual = false;
+      automatic = null;
       selectedWindow = sel.value = "";
       taskPanel.targetChanged(available ? "task_window_closed" : "task_windows_error");
     } else if (selectedWindow && previous?.value === selectedWindow &&
@@ -1167,8 +1535,12 @@
 
   $("selTargetWindow").addEventListener("change", (e) => {
     selectedWindow = e.target.value;
+    manual = Boolean(selectedWindow);
+    automatic = null;
+    pendingSelection = !manual && Boolean(openingTarget);
     e.target.title = e.target.selectedOptions[0]?.textContent || "";
     taskPanel.targetChanged();
+    if (openingTarget) loadAll(false);
   });
 
   function renderHealth() {
@@ -1197,25 +1569,8 @@
     $("btnBridgeToggle").setAttribute("aria-pressed", String(Boolean(active.bridge)));
     $("btnBridgeToggle").textContent = active.bridge ? t("btn_bridge_stop") : t("btn_bridge");
 
-    const tag = document.activeElement ? document.activeElement.tagName : "";
-    if (tag !== "INPUT" && tag !== "SELECT") {
-      const prov =
-        cfg.backend === "mlx"
-          ? "mlx"
-          : cfg.backend === "ollama"
-          ? "ollama"
-          : cfg.remote_protocol && PROVIDER_DEFAULTS[cfg.remote_protocol]
-          ? cfg.remote_protocol
-          : "apus";
-      $("selProviderPreset").value = prov;
-      syncProviderInput(prov, cfg);
-      $("inpRemoteUrl").value = cfg.reflex_url;
-      $("inpRemoteModel").value = cfg.reflex_model;
-      $("selPlanner").value = cfg.planner_provider;
-      $("rngRisk").value = String(cfg.risk_threshold);
-      $("lblRiskSummary").textContent = Number(cfg.risk_threshold).toFixed(2);
-    }
-
+    loadSettings(cfg);
+    renderCliChoices();
     renderPermissions(data.permissions);
     renderChecklist(active);
   }
@@ -1233,12 +1588,14 @@
       if (request !== loadVersion) return;
       communityRecipes = recData.recipes || [];
       renderStatus(st);
-      renderWindows(winData?.windows);
+      renderWindows(winData?.windows, winData?.auto_owners);
       if (taskPanel.restore(st.current_task, requestedTask)) {
         const current = st.current_task;
         if (current.mode === "drive" || current.mode === "background") setExecMode(current.mode);
+        automatic = null;
+        manual = false;
         selectedWindow = String(current.window_id || "");
-        renderWindows(winData?.windows);
+        renderWindows(winData?.windows, winData?.auto_owners);
         if (selectedWindow) taskPanel.targetChanged();
       }
     } catch (_e) {
@@ -1397,39 +1754,89 @@
   });
 
   $("rngRisk").addEventListener("input", (e) => {
+    markEdited();
     $("lblRiskSummary").textContent = Number(e.target.value).toFixed(2);
   });
 
+  function invalid(id, message) {
+    $(id).setAttribute("aria-invalid", "true");
+    $(id).focus();
+    feedback(t(message), true);
+    return false;
+  }
+
+  function readService(slot, modelId, needsUrl, needsKey) {
+    const url = $(slot.url).value.trim();
+    const model = $(modelId).value.trim();
+    if (needsUrl && !originOf(url)) return invalid(slot.url, "cfg_invalid_url");
+    if (!model) return invalid(modelId, "cfg_missing_model");
+    const key = $(slot.input).value.trim();
+    const changed = originOf(settingsBase[slot.endpoint]) !== originOf(url);
+    if (needsKey && ((key && slot.enteredAt && slot.enteredAt !== originOf(url)) ||
+        (!key && !slot.remove && settingsBase[slot.saved] && changed))) {
+      return invalid(slot.input, "cfg_replace_key");
+    }
+    return { url, model, key: slot.remove ? "" : key || "__KEEP__" };
+  }
+
   $("btnSaveConfig").addEventListener("click", async () => {
-    const prov = $("selProviderPreset").value;
-    const meta = PROVIDER_DEFAULTS[prov] || PROVIDER_DEFAULTS.apus;
-    const val = $("inpPrimaryValue").value.trim();
+    if (saving) return;
+    const provider = $("selProviderPreset").value;
+    const meta = PROVIDER_DEFAULTS[provider];
+    const mlxMode = $("selMlxMode").value;
+    const remote = meta.backend === "remote" || meta.backend === "auto";
+    const decision = readService(decisionKey, "inpRemoteModel", provider !== "mlx" || mlxMode !== "inprocess", remote);
+    if (!decision) return;
     const patch = {
-      backend: meta.backend,
-      planner_provider: $("selPlanner").value,
-      risk_threshold: Number($("rngRisk").value),
+      backend: meta.backend, planner_provider: $("selPlanner").value, risk_threshold: Number($("rngRisk").value),
     };
-    if (prov === "mlx") {
-      if (val) patch.mlx_model = val;
-    } else if (prov === "ollama") {
-      if (val) patch.ollama_model = val;
+    if (provider === "mlx") {
+      patch.mlx_mode = mlxMode;
+      patch.mlx_model = decision.model;
+      if (mlxMode !== "inprocess") patch.mlx_url = decision.url;
+    } else if (provider === "ollama") {
+      patch.ollama_url = decision.url;
+      patch.ollama_model = decision.model;
     } else {
-      patch.remote_protocol = meta.protocol || "auto";
-      patch.reflex_url = $("inpRemoteUrl").value.trim() || meta.url;
-      patch.reflex_model = $("inpRemoteModel").value.trim() || meta.model;
-      patch.api_key = val ? val : "__KEEP__";
+      patch.remote_protocol = meta.protocol || settingsBase.remote_protocol || "auto";
+      patch.reflex_url = decision.url;
+      patch.reflex_model = decision.model;
+      patch.api_key = decision.key;
     }
-    let res;
+    if (cliNames[patch.planner_provider] && patch.planner_provider !== state?.config?.planner_provider &&
+        !cliAvailable(patch.planner_provider)) return invalid("selPlanner", "cfg_cli_unavailable");
+    if (patch.planner_provider === "openai") {
+      const planner = readService(plannerKey, "inpPlannerModel", true, true);
+      if (!planner) return;
+      patch.planner_url = planner.url;
+      patch.planner_model = planner.model;
+      patch.planner_api_key = planner.key;
+    }
+
+    const revision = draftRevision;
+    saving = $("btnSaveConfig").disabled = true;
+    feedback(t("cfg_saving"));
     try {
-      res = await api("/api/config", { method: "POST", body: patch });
+      const res = await api("/api/config", { method: "POST", body: patch });
+      loadVersion++; // Ignore any status request sent before this write.
+      const newerDraft = revision !== draftRevision;
+      dirty = newerDraft;
+      saving = false;
+      if (!newerDraft) {
+        shownProvider = "";
+        resetKey(decisionKey);
+        resetKey(plannerKey);
+      } else if (res.status?.config) {
+        settingsBase = res.status.config;
+      }
+      if (res.status) renderStatus(res.status);
+      feedback(t(newerDraft ? "cfg_unsaved" : res.status?.health?.ok ? "msg_connected" : "msg_saved"));
     } catch (err) {
-      $("configFeedback").textContent = /Changing .* origin|Pair the environment API key/.test(err.message)
-        ? t("cfg_key_change") : err.message;
-      return;
+      feedback(/Changing .* origin|Pair the environment API key/.test(err.message)
+        ? t("cfg_key_change") : err.message, true);
+    } finally {
+      saving = $("btnSaveConfig").disabled = false;
     }
-    if (res.status) renderStatus(res.status);
-    flashButton($("btnSaveConfig"), t("btn_saved"));
-    $("configFeedback").textContent = res.status && res.status.health.ok ? t("msg_connected") : t("msg_saved");
   });
 
   $("yamlFileInput").addEventListener("change", async (e) => {
