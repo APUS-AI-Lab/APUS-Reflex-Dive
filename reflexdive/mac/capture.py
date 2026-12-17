@@ -88,9 +88,7 @@ def primary_display_bounds() -> tuple[Rect, float]:
         lw = Q.CGDisplayModeGetWidth(mode)
         if lw and pw:
             scale = float(pw) / float(lw)
-    return Rect(
-        float(b.origin.x), float(b.origin.y), float(b.size.width), float(b.size.height)
-    ), scale
+    return Rect(float(b.origin.x), float(b.origin.y), float(b.size.width), float(b.size.height)), scale
 
 
 def list_windows(*, include_untitled: bool = False, min_size: float = 80.0) -> list[WindowInfo]:
@@ -159,9 +157,7 @@ def find_window(query: str) -> WindowInfo | None:
 
     # 3. Substring match on "app — title" or bundle ID
     partial = [
-        w
-        for w in wins
-        if ql in w.app_name.lower() or ql in w.title.lower() or ql in w.bundle_id.lower()
+        w for w in wins if ql in w.app_name.lower() or ql in w.title.lower() or ql in w.bundle_id.lower()
     ]
     if partial:
         return max(partial, key=lambda w: w.bounds.w * w.bounds.h)
@@ -172,8 +168,10 @@ def _get_shareable_content() -> Any:
     import ScreenCaptureKit as SCK
 
     content, error = _wait_completion(
-        lambda h: SCK.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(
-            True, False, h
+        lambda h: (
+            SCK.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(
+                True, False, h
+            )
         )
     )
     if content is None:
@@ -194,6 +192,10 @@ def capture_window(
     sc_win = next((w for w in content.windows() if int(w.windowID()) == window.window_id), None)
     if sc_win is None:
         raise CaptureError(f"Window {window.window_id} ({window.display_label}) is no longer open")
+
+    owner = sc_win.owningApplication()
+    if owner is None or int(owner.processID()) != window.pid:
+        raise CaptureError("Window ownership changed; select the target again")
 
     # Refresh live bounds in case the user moved/resized the window.
     frame = sc_win.frame()
@@ -291,7 +293,7 @@ def capture_display(
     )
 
 
-def frame_diff_score(prev: Image.Image | None, curr: Image.Image) -> float:
+def frame_diff_score(prev: Image.Image | None, curr: Image.Image, *, color: bool = False) -> float:
     """Compute a fast (<3 ms) localized visual change score in [0.0, 1.0].
 
     Uses an 8x8 tile grid on a 128x128 grayscale thumbnail and returns the peak
@@ -302,9 +304,14 @@ def frame_diff_score(prev: Image.Image | None, curr: Image.Image) -> float:
         return 1.0
     size = 128
     tile = 16
-    a = prev.convert("L").resize((size, size), Image.Resampling.BILINEAR)
-    b = curr.convert("L").resize((size, size), Image.Resampling.BILINEAR)
+    # RGB avoids missing equal-luminance state changes (e.g. red -> green).
+    mode = "RGB" if color else "L"
+    a = prev.convert(mode).resize((size, size), Image.Resampling.BILINEAR)
+    b = curr.convert(mode).resize((size, size), Image.Resampling.BILINEAR)
     diff = ImageChops.difference(a, b)
+    if color:
+        red, green, blue = diff.split()
+        diff = ImageChops.lighter(ImageChops.lighter(red, green), blue)
     peak = 0.0
     for ty in range(0, size, tile):
         for tx in range(0, size, tile):

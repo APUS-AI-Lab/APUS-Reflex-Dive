@@ -308,6 +308,7 @@ def press_candidate(
     candidate: Candidate,
     *,
     allow_mouse_fallback: bool = False,
+    retained_only: bool = False,
 ) -> tuple[bool, str]:
     """Click a candidate, strongly preferring silent background `AXPress` (zero focus steal)."""
     try:
@@ -318,11 +319,16 @@ def press_candidate(
     # 1. Direct AXPress on retained AX element (works on background windows!).
     if candidate.ax_ref is not None:
         try:
+            if retained_only and not _ax_attr(AS, candidate.ax_ref, "AXEnabled"):
+                return False, "ax_disabled_or_unavailable"
             err = AS.AXUIElementPerformAction(candidate.ax_ref, "AXPress")
             if err == 0:
                 return True, "ax_press_background"
         except Exception:
             pass
+
+    if retained_only:
+        return False, "retained_ax_press_failed"
 
     # 2. Try locating AX element at global coordinates and walking up ancestors for AXPress.
     gx, gy = candidate.global_rect.cx, candidate.global_rect.cy
@@ -354,9 +360,7 @@ def press_candidate(
             ev = Q.CGEventCreateMouseEvent(None, etype, pt, Q.kCGMouseButtonLeft)
             Q.CGEventPost(Q.kCGHIDEventTap, ev)
         if orig_pos is not None:
-            restore = Q.CGEventCreateMouseEvent(
-                None, Q.kCGEventMouseMoved, orig_pos, Q.kCGMouseButtonLeft
-            )
+            restore = Q.CGEventCreateMouseEvent(None, Q.kCGEventMouseMoved, orig_pos, Q.kCGMouseButtonLeft)
             Q.CGEventPost(Q.kCGHIDEventTap, restore)
         return True, "quartz_click_restored_cursor"
     except Exception as exc:

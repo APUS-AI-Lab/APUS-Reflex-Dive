@@ -16,7 +16,8 @@ from typing import Callable
 
 from ..client.reflex import ReflexClient
 from ..config import Config
-from ..engine.loop import resolve_target_window, sense
+from ..engine.loop import resolve_target_window
+from ..engine.perception import PerceptionSession
 from ..mac.capture import frame_diff_score
 from ..mac.ocr import extract_ocr_candidates
 from ..mac.overlay import notify_macos
@@ -100,67 +101,73 @@ def run_catch(
     checks = 0
     skipped_static = 0
 
-    while True:
-        snap = sense(window, max_edge=cfg.max_edge, use_ocr=False, collect_candidates=False)
-        diff = frame_diff_score(prev_seen.image if prev_seen else None, snap.frame.image)
-        if prev_seen is not None and diff < min_diff and not once:
-            skipped_static += 1
-            time.sleep(interval)
-            continue
+    with PerceptionSession(window, cfg, once=once, candidates=False, log=log, ordered=True) as session:
+        while True:
+            snap = session.capture()
+            if session.discontinuous:
+                prev_seen = None
+                prev_saved = None
+            diff = frame_diff_score(
+                prev_seen.image if prev_seen else None, snap.frame.image, color=session.active
+            )
+            if prev_seen is not None and diff < min_diff and not once:
+                skipped_static += 1
+                time.sleep(interval)
+                continue
 
-        checks += 1
-        changed_p, value_p, category, cat_conf, resp = client.decide_slide(
-            curr_frame=snap.frame,
-            prev_frame=prev_saved,
-            focus_hint=focus_hint,
-        )
-        should_save = (
-            changed_p >= change_threshold
-            and value_p >= value_threshold
-            and category not in SKIP_CATEGORIES
-        )
-        log(
-            f"[catch #{checks}] save={should_save} cat={category} ({cat_conf:.2f}) "
-            f"changed={changed_p:.3f} value={value_p:.3f} diff={diff:.3f} [{resp.latency_ms:.0f}ms]"
-        )
+            checks += 1
+            changed_p, value_p, category, cat_conf, resp = client.decide_slide(
+                curr_frame=snap.frame,
+                prev_frame=prev_saved,
+                focus_hint=focus_hint,
+            )
+            should_save = (
+                changed_p >= change_threshold
+                and value_p >= value_threshold
+                and category not in SKIP_CATEGORIES
+            )
+            log(
+                f"[catch #{checks}] save={should_save} cat={category} ({cat_conf:.2f}) "
+                f"changed={changed_p:.3f} value={value_p:.3f} diff={diff:.3f} [{resp.latency_ms:.0f}ms]"
+            )
 
-        if should_save:
-            idx = len(saved) + 1
-            stamp = dt.datetime.now().strftime("%H%M%S")
-            img_path = out / f"slide_{idx:03d}_{category}_{stamp}.png"
-            while img_path.exists():
-                idx += 1
+            if should_save:
+                idx = len(saved) + 1
+                stamp = dt.datetime.now().strftime("%H%M%S")
                 img_path = out / f"slide_{idx:03d}_{category}_{stamp}.png"
-            snap.frame.image.save(img_path, format="PNG")
-            ocr_cands = extract_ocr_candidates(snap.frame, accurate=True, max_items=40)
-            ocr_lines = [c.label for c in ocr_cands if c.label]
-            entry = CatchEntry(
-                index=idx,
-                image_path=img_path,
-                category=category,
-                changed_prob=changed_p,
-                value_prob=value_p,
-                reflex_ms=resp.latency_ms,
-                ocr_lines=ocr_lines,
-            )
-            _append_markdown_note(notes_path, entry, label)
-            saved.append(entry)
-            prev_saved = snap.frame
-            log(f"[catch] Saved #{idx:02d} -> {img_path.name} ({len(ocr_lines)} OCR lines)")
-            if notify:
-                notify_macos(
-                    "APUS Reflex Slide Catcher",
-                    f"Captured #{idx:02d} ({category}) -> {img_path.name}",
-                    subtitle=label,
-                    sound="",
+                while img_path.exists():
+                    idx += 1
+                    img_path = out / f"slide_{idx:03d}_{category}_{stamp}.png"
+                snap.frame.image.save(img_path, format="PNG")
+                ocr_cands = extract_ocr_candidates(snap.frame, accurate=True, max_items=40)
+                ocr_lines = [c.label for c in ocr_cands if c.label]
+                entry = CatchEntry(
+                    index=idx,
+                    image_path=img_path,
+                    category=category,
+                    changed_prob=changed_p,
+                    value_prob=value_p,
+                    reflex_ms=resp.latency_ms,
+                    ocr_lines=ocr_lines,
                 )
+                _append_markdown_note(notes_path, entry, label)
+                saved.append(entry)
+                prev_saved = snap.frame
+                log(f"[catch] Saved #{idx:02d} -> {img_path.name} ({len(ocr_lines)} OCR lines)")
+                if notify:
+                    notify_macos(
+                        "APUS Reflex Slide Catcher",
+                        f"Captured #{idx:02d} ({category}) -> {img_path.name}",
+                        subtitle=label,
+                        sound="",
+                    )
 
-        prev_seen = snap.frame
-        if once or (max_checks > 0 and checks >= max_checks):
-            return CatchResult(
-                notes_path=notes_path,
-                saved=saved,
-                checks=checks,
-                skipped_static=skipped_static,
-            )
-        time.sleep(interval)
+            prev_seen = snap.frame
+            if once or (max_checks > 0 and checks >= max_checks):
+                return CatchResult(
+                    notes_path=notes_path,
+                    saved=saved,
+                    checks=checks,
+                    skipped_static=skipped_static,
+                )
+            time.sleep(interval)

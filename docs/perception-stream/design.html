@@ -1,0 +1,28 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>窗口持续感知与增量更新 · 设计评审</title>
+<style>body{font:16px/1.75 system-ui;color:#163534;background:#f3f6f3;margin:4% auto;max-width:840px;padding:0 5%}h1,h2{line-height:1.35}h2{margin-top:2em;color:#00695d}aside,figure{margin:20px 0;padding:20px;background:white;border-left:4px solid #008672}figure{text-align:center}code{overflow-wrap:anywhere}li{margin:.6em 0}small{color:#46625e}</style>
+<small>APUS REFLEX　/　DESIGN REVIEW　·　87409f6　·　待确认</small>
+<h1>窗口持续感知与增量更新</h1>
+<aside>目标是在相同决策频率下缩短取帧等待，减少重复 OCR，同时不允许历史画面直接驱动操作。首批覆盖指定窗口的 Watch、Sweep 和 Catch。单次调用、全屏、Point、Voice 和 Do 保持原路径。</aside>
+<p>当前 capture_window 每次重新枚举并截图。带后续动作的 Watch 在判断变化之前已执行 AX 与 OCR。只提醒的 Watch 原本就不提取候选，不能把候选节省算给它。Catch 的整页归档继续使用完整页面识别。</p>
+<h2>数据流</h2>
+<figure>窗口授权与身份校验<br>↓<br>单窗口 SCStream 或原有单次截图<br>↓<br>完整帧校验 → 内存环形缓存 → 按序消费与缺帧标记<br>↓<br>变化筛选与定期全量复查<br>↓<br>按需提取新 AX ＋ 复用未变区域 OCR → 重新合并候选<br>↓<br>模型决策 → 重查当前目标和安全策略 → 执行或放弃</figure>
+<h2>A　持续采集和缓存</h2>
+<ul><li>每个活跃配方进程按窗口开启会话，建议初始 4 fps、最多 4 帧、总像素缓存上限 32 MiB。只保留内存副本，不保存原始音视频，不在回调中推理。默认不开启，模型调用不随采集频率增长。</li>
+<li>回调只接收完整帧，持有独立像素副本。用单调时间、代次和帧序号过滤旧回调。记录覆盖和缺口，供 Catch 按序处理，Watch 和 Sweep 优先看最新画面。缓存无法保证找回所有瞬时变化。</li>
+<li>静态无新帧不等于流已断。超过新鲜度预算先用原单窗路径复核。无法确认窗口、画面停更或权限失效时提示状态不确定，暂停动作。窗口关闭、重开、移屏、缩放和尺寸变化作废旧代次。禁止自动扩大到整屏。退出、异常和停止时清缓冲并释放回调。</li></ul>
+<h2>B　增量状态</h2>
+<ul><li>保留 Watch 最多跳过四次的周期复查。先比较当前画面与末次已处理帧，再按需提取候选。缩略图差分仅作提示，复用依据是原分辨率彩色分块校验，避免等亮变色和累积小变化漏检。</li>
+<li>按窗口、进程、代次、几何、像素比例、识别配置隔离状态。只缓存不可变的 OCR 文本和局部位置。变更块连同相邻边界重识别，跨块文字与大范围变化回退全量。每轮重新生成可变候选，不沿用 cid、AX 引用、风险结论或动作许可。</li>
+<li>执行前刷新当前画面、AX、控件角色、标签、位置和可用性。目标不唯一、上下文变化、权限或风险不明则放弃旧动作。保持紧急停止和原有安全门。</li></ul>
+<h2>拟改文件与接口</h2>
+<ul><li>新增 reflexdive/mac/stream.py 与 engine/incremental.py。内部接口 open(window, max_edge) → session，read(after_seq, timeout) → 带代次、时间与缺口标志的帧或超时状态，close() 幂等。update(frame, prior) → 新的只读 OCR 状态与变更区域。</li>
+<li>mac/capture.py、mac/adapter.py、engine/loop.py 复用单窗几何与采集，分离取帧和候选生成。config.py 增加独立开关 stream_capture 和 incremental_ocr，均默认关闭。保持 sense 和既有 ScreenSource 兼容。</li>
+<li>recipes/watchdog.py、sweeper.py、slide_catcher.py 管理会话。tests/test_stream.py、test_incremental.py、test_recipe_perception.py 与 scripts/verify_perception.py 覆盖回放和真机。</li></ul>
+<h2>验证与回退</h2>
+<p>同一 Mac、同一窗口、1280 最大边长、相同决策间隔与模型。对比原版、仅 A、仅 B、A+B。固定本地样例与状态时间表，每组静态、局部更新、滚动各 5 分钟，重复三轮。单测注入乱序回调、超时、窗口 ID 复用、撤权与异常关闭。真机另测 Chrome 全遮挡、最小化、切屏、短提示、跨块中英文、按钮变禁用和停止重启。</p>
+<ol><li>建议目标为热取帧等待 P95 降低 30%，单独报告帧龄与事件到提醒延迟。静态带动作 Watch 的 OCR 调用下降 50%，局部更新另看 OCR 总耗时及与全量结果的一致性。</li>
+<li>风险一为漏报和内容过期。独立记录事件召回、重复、关键文字遗漏和不可观测时长，不能靠跳过困难样本提速。Chrome 停止重绘时持续流也可能只看到旧画面。</li>
+<li>风险二为误操作。错误目标、撤权后继续采集和陈旧动作均要求零次。风险三为常驻开销，记录 CPU、RSS、能耗、丢帧与停止后资源，核对缓存有界。任一核心能力退化或能耗显著增加均保留原路径。</li>
+<li>每批构建、ruff check、ruff format --check、核心单测及回归，新增模块覆盖率至少 80%。真机结果与模拟分列，未完成真机验证不默认启用。</li></ol>
+</html>

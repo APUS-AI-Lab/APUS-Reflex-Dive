@@ -47,7 +47,9 @@ class Config:
     ollama_model: str = DEFAULT_OLLAMA_MODEL
 
     # Optional Slow-Brain Planner (for multi-step Dual-Brain `rdive do`)
-    planner_provider: str = "auto"  # "auto" | "claude" | "codex" | "gemini" | "ollama" | "mlx" | "openai" | "none"
+    planner_provider: str = (
+        "auto"  # "auto" | "claude" | "codex" | "gemini" | "ollama" | "mlx" | "openai" | "none"
+    )
     planner_url: str = ""
     planner_model: str = ""
     planner_api_key: str | None = None
@@ -57,6 +59,8 @@ class Config:
     jpeg_quality: int = 78
     draw_som_tags: bool = True
     use_ocr: bool = True
+    incremental_ocr: bool = False
+    stream_capture: bool = False
 
     # Safety & execution
     risk_threshold: float = 0.45
@@ -117,6 +121,8 @@ def render_config_toml(cfg: Config) -> str:
         f"jpeg_quality = {cfg.jpeg_quality}",
         f"draw_som_tags = {'true' if cfg.draw_som_tags else 'false'}",
         f"use_ocr = {'true' if cfg.use_ocr else 'false'}",
+        f"incremental_ocr = {'true' if cfg.incremental_ocr else 'false'}",
+        f"stream_capture = {'true' if cfg.stream_capture else 'false'}",
         "",
         "[safety]",
         f"risk_threshold = {cfg.risk_threshold}",
@@ -184,9 +190,7 @@ def _env_bool(name: str, fallback: bool) -> bool:
 
 def load_config(path: Path | None = None) -> Config:
     """Load config from TOML file (if present) and override with environment variables."""
-    cfg_path = (
-        path or Path(os.environ.get("REFLEXDIVE_CONFIG", str(DEFAULT_CONFIG_PATH))).expanduser()
-    )
+    cfg_path = path or Path(os.environ.get("REFLEXDIVE_CONFIG", str(DEFAULT_CONFIG_PATH))).expanduser()
     raw: dict[str, Any] = {}
     if cfg_path.is_file():
         with cfg_path.open("rb") as f:
@@ -205,9 +209,7 @@ def load_config(path: Path | None = None) -> Config:
     edition = raw.get("edition", {}) if isinstance(raw.get("edition"), dict) else {}
     hardware = raw.get("hardware", {}) if isinstance(raw.get("hardware"), dict) else {}
 
-    backend = (
-        os.environ.get("REFLEXDIVE_BACKEND") or str(reflex.get("backend") or "remote")
-    ).strip().lower()
+    backend = (os.environ.get("REFLEXDIVE_BACKEND") or str(reflex.get("backend") or "remote")).strip().lower()
     if backend not in ("remote", "mlx", "ollama", "auto"):
         backend = "remote"
 
@@ -239,16 +241,14 @@ def load_config(path: Path | None = None) -> Config:
         backend=backend,
         reflex_url=url.strip(),
         reflex_model=model.strip(),
-        remote_protocol=os.environ.get(
-            "REFLEXDIVE_PROTOCOL", str(reflex.get("protocol") or "auto")
-        ).strip().lower(),
+        remote_protocol=os.environ.get("REFLEXDIVE_PROTOCOL", str(reflex.get("protocol") or "auto"))
+        .strip()
+        .lower(),
         api_key=api_key or None,
         timeout=_env_float("REFLEXDIVE_TIMEOUT", float(reflex.get("timeout", 25.0))),
         mlx_mode=os.environ.get("REFLEXDIVE_MLX_MODE", str(mlx.get("mode", "auto"))).strip(),
         mlx_url=os.environ.get("REFLEXDIVE_MLX_URL", str(mlx.get("url", DEFAULT_MLX_URL))).strip(),
-        mlx_model=os.environ.get(
-            "REFLEXDIVE_MLX_MODEL", str(mlx.get("model", DEFAULT_MLX_MODEL))
-        ).strip(),
+        mlx_model=os.environ.get("REFLEXDIVE_MLX_MODEL", str(mlx.get("model", DEFAULT_MLX_MODEL))).strip(),
         mlx_max_tokens=_env_int("REFLEXDIVE_MLX_MAX_TOKENS", int(mlx.get("max_tokens", 192))),
         ollama_url=os.environ.get(
             "REFLEXDIVE_OLLAMA_URL", str(ollama.get("url", DEFAULT_OLLAMA_URL))
@@ -256,26 +256,20 @@ def load_config(path: Path | None = None) -> Config:
         ollama_model=os.environ.get(
             "REFLEXDIVE_OLLAMA_MODEL", str(ollama.get("model", DEFAULT_OLLAMA_MODEL))
         ).strip(),
-        planner_provider=os.environ.get(
-            "REFLEXDIVE_PLANNER", str(planner.get("provider", "auto"))
-        ).strip().lower(),
-        planner_url=os.environ.get(
-            "REFLEXDIVE_PLANNER_URL", str(planner.get("url", ""))
-        ).strip(),
-        planner_model=os.environ.get(
-            "REFLEXDIVE_PLANNER_MODEL", str(planner.get("model", ""))
-        ).strip(),
+        planner_provider=os.environ.get("REFLEXDIVE_PLANNER", str(planner.get("provider", "auto")))
+        .strip()
+        .lower(),
+        planner_url=os.environ.get("REFLEXDIVE_PLANNER_URL", str(planner.get("url", ""))).strip(),
+        planner_model=os.environ.get("REFLEXDIVE_PLANNER_MODEL", str(planner.get("model", ""))).strip(),
         planner_api_key=planner_key or None,
         max_edge=_env_int("REFLEXDIVE_MAX_EDGE", int(vision.get("max_edge", 1280))),
         jpeg_quality=_env_int("REFLEXDIVE_JPEG_QUALITY", int(vision.get("jpeg_quality", 78))),
         draw_som_tags=_env_bool("REFLEXDIVE_DRAW_SOM", bool(vision.get("draw_som_tags", True))),
         use_ocr=_env_bool("REFLEXDIVE_USE_OCR", bool(vision.get("use_ocr", True))),
-        risk_threshold=_env_float(
-            "REFLEXDIVE_RISK_THRESHOLD", float(safety.get("risk_threshold", 0.45))
-        ),
-        block_threshold=_env_float(
-            "REFLEXDIVE_BLOCK_THRESHOLD", float(safety.get("block_threshold", 0.78))
-        ),
+        incremental_ocr=_env_bool("REFLEXDIVE_INCREMENTAL_OCR", bool(vision.get("incremental_ocr", False))),
+        stream_capture=_env_bool("REFLEXDIVE_STREAM_CAPTURE", bool(vision.get("stream_capture", False))),
+        risk_threshold=_env_float("REFLEXDIVE_RISK_THRESHOLD", float(safety.get("risk_threshold", 0.45))),
+        block_threshold=_env_float("REFLEXDIVE_BLOCK_THRESHOLD", float(safety.get("block_threshold", 0.78))),
         allow_mouse_fallback=_env_bool(
             "REFLEXDIVE_ALLOW_MOUSE", bool(safety.get("allow_mouse_fallback", False))
         ),
@@ -286,27 +280,23 @@ def load_config(path: Path | None = None) -> Config:
             "REFLEXDIVE_DEFAULT_PRIVACY_GUARDS", bool(privacy.get("include_default_guards", True))
         ),
         privacy_policies=privacy_policies,
-        edition_tier=os.environ.get(
-            "REFLEXDIVE_EDITION_TIER", str(edition.get("tier", "free"))
-        ).strip().lower(),
+        edition_tier=os.environ.get("REFLEXDIVE_EDITION_TIER", str(edition.get("tier", "free")))
+        .strip()
+        .lower(),
         license_key=(
             os.environ.get("REFLEXDIVE_LICENSE_KEY")
             or (str(edition["license_key"]).strip() if edition.get("license_key") else None)
         ),
-        hardware_mode=os.environ.get(
-            "REFLEXDIVE_HARDWARE_MODE", str(hardware.get("mode", "none"))
-        ).strip().lower(),
-        hardware_port=os.environ.get(
-            "REFLEXDIVE_HARDWARE_PORT", str(hardware.get("port", ""))
-        ).strip(),
+        hardware_mode=os.environ.get("REFLEXDIVE_HARDWARE_MODE", str(hardware.get("mode", "none")))
+        .strip()
+        .lower(),
+        hardware_port=os.environ.get("REFLEXDIVE_HARDWARE_PORT", str(hardware.get("port", ""))).strip(),
     )
 
 
 def save_config(cfg: Config, path: Path | None = None) -> Path:
     """Persist Config to ~/.reflexdive/config.toml cleanly."""
-    cfg_path = (
-        path or Path(os.environ.get("REFLEXDIVE_CONFIG", str(DEFAULT_CONFIG_PATH))).expanduser()
-    )
+    cfg_path = path or Path(os.environ.get("REFLEXDIVE_CONFIG", str(DEFAULT_CONFIG_PATH))).expanduser()
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path.write_text(render_config_toml(cfg), encoding="utf-8")
     return cfg_path

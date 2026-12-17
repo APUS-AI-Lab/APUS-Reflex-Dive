@@ -58,7 +58,8 @@ class MacActionActuator:
 
     actuator_id: str = "macos_ax_press"
 
-    def __init__(self, brake: EmergencyBrake | None = None) -> None:
+    def __init__(self, brake: EmergencyBrake | None = None, *, retained_only: bool = False) -> None:
+        self._retained_only = retained_only
         self._brake = brake or EmergencyBrake()
 
     def is_locked(self) -> bool:
@@ -75,7 +76,9 @@ class MacActionActuator:
     ) -> tuple[bool, str]:
         if self.is_locked():
             return False, f"blocked_by_emergency_stop: {self._brake.reason}"
-        return press_candidate(candidate, allow_mouse_fallback=allow_mouse_fallback)
+        return press_candidate(
+            candidate, allow_mouse_fallback=allow_mouse_fallback, retained_only=self._retained_only
+        )
 
     def type_text(
         self,
