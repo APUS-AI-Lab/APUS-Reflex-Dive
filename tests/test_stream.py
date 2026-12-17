@@ -93,7 +93,11 @@ def test_identity_and_permission(target, monkeypatch):
     monkeypatch.setitem(
         sys.modules,
         "Quartz",
-        SimpleNamespace(kCGWindowListOptionIncludingWindow=1, CGWindowListCopyWindowInfo=lambda *args: [row]),
+        SimpleNamespace(
+            CGSessionCopyCurrentDictionary=lambda: {"kCGSessionOnConsoleKey": True},
+            kCGWindowListOptionIncludingWindow=1,
+            CGWindowListCopyWindowInfo=lambda *args: [row],
+        ),
     )
     monkeypatch.setattr(mod.capture, "screen_recording_granted", lambda: True)
     monkeypatch.setattr(mod.capture, "primary_display_bounds", lambda: (None, 2))

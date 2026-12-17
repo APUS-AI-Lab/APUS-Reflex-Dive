@@ -9,11 +9,14 @@ Key advantage for APUS-Reflex-Dive:
 
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
+from collections.abc import Callable
 from typing import Any
 
 from ..types import Candidate, Rect, WindowInfo
+from .capture import desktop_available
 
 INTERACTIVE_ROLES = {
     "AXButton",
@@ -109,37 +112,45 @@ def _best_label(AS: Any, elem: Any) -> str:
     return ""
 
 
-def _find_ax_window(AS: Any, window: WindowInfo) -> Any:
+def _find_ax_window(AS: Any, window: WindowInfo, *, enhance_ui: bool = True) -> Any:
+    if not window.on_screen or window.pid <= 0:
+        return None
     app = AS.AXUIElementCreateApplication(window.pid)
     # Wake Chromium/Electron web accessibility trees when not launched with special flags.
-    try:
-        AS.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", True)
-    except Exception:
-        pass
+    if enhance_ui:
+        try:
+            AS.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", True)
+        except Exception:
+            pass
     ax_windows = _ax_attr(AS, app, "AXWindows")
     if not ax_windows:
         return None
 
-    best = None
-    best_dist = float("inf")
-    for wref in ax_windows:
-        rect = _ax_rect(AS, wref)
-        title = str(_ax_attr(AS, wref, "AXTitle") or "")
-        if rect is not None:
-            dist = (
-                abs(rect.x - window.bounds.x)
-                + abs(rect.y - window.bounds.y)
-                + abs(rect.w - window.bounds.w)
-                + abs(rect.h - window.bounds.h)
-            )
-            if title and window.title and title == window.title:
-                dist *= 0.2
-            if dist < best_dist:
-                best_dist = dist
-                best = wref
-        elif best is None:
-            best = wref
-    return best
+    # AXWindows has no public Quartz window ID. Never substitute the nearest
+    # window if the selected one disappeared, moved, or became ambiguous.
+    matches = []
+    for ref in ax_windows:
+        if _ax_rect(AS, ref) != window.bounds or _ax_attr(AS, ref, "AXMinimized"):
+            continue
+        title = str(_ax_attr(AS, ref, "AXTitle") or "")
+        if window.title and title != window.title:
+            continue
+        matches.append(ref)
+    if len(matches) != 1:
+        return None
+    try:
+        err, pid = AS.AXUIElementGetPid(matches[0], None)
+    except Exception:
+        return None
+    return matches[0] if not err and pid == window.pid else None
+
+
+def _viewport(parent: Rect, area: Rect | None) -> Rect | None:
+    if area is None or not all(math.isfinite(v) for v in (area.x, area.y, area.w, area.h)):
+        return None
+    x, y = max(parent.x, area.x), max(parent.y, area.y)
+    w, h = min(parent.right, area.right) - x, min(parent.bottom, area.bottom) - y
+    return Rect(x, y, w, h) if w > 0 and h > 0 else None
 
 
 def collect_window_candidates(
@@ -169,7 +180,7 @@ def collect_window_candidates(
 
     wb = window.bounds
     win_area = max(1.0, wb.w * wb.h)
-    queue: deque[tuple[Any, int]] = deque([(root, 0)])
+    queue: deque[tuple[Any, int, Rect]] = deque([(root, 0, wb)])
     visited = 0
     seen_keys: set[tuple[str, int, int, int, int]] = set()
     primary: list[Candidate] = []
@@ -179,21 +190,30 @@ def collect_window_candidates(
     while queue and visited < max_nodes and len(primary) < max_candidates:
         if visited % 16 == 0 and time.monotonic() > deadline:
             break
-        elem, depth = queue.popleft()
+        elem, depth, clip = queue.popleft()
         visited += 1
+        if _ax_attr(AS, elem, "AXHidden"):
+            continue
 
+        role = "AXWindow"
         if depth > 0:
             role = str(_ax_attr(AS, elem, "AXRole") or "")
-            subrole = str(_ax_attr(AS, elem, "AXSubrole") or "")
             rect = _ax_rect(AS, elem)
+            if role in ("AXScrollArea", "AXWebArea"):
+                viewport = _viewport(clip, rect)
+                if viewport is None:
+                    continue
+                clip = viewport
             if rect is not None:
-                # Clip check: center must lie inside target window bounds.
+                # Do not expose hidden rows or partially visible controls. Keep
+                # the original AX bounds for the subsequent identity check.
                 if (
-                    wb.x - 4 <= rect.cx <= wb.right + 4
-                    and wb.y - 4 <= rect.cy <= wb.bottom + 4
+                    clip.contains(rect.x, rect.y)
+                    and clip.contains(rect.right, rect.bottom)
                     and rect.w >= 8
                     and rect.h >= 8
                 ):
+                    subrole = str(_ax_attr(AS, elem, "AXSubrole") or "")
                     area_ratio = (rect.w * rect.h) / win_area
                     is_structural_container = (
                         role in CONTAINER_ROLES
@@ -272,10 +292,17 @@ def collect_window_candidates(
                                     secondary.append(cand)
 
         if depth < 24:
-            children = _ax_attr(AS, elem, "AXChildren") or _ax_attr(AS, elem, "AXVisibleChildren")
+            # An explicit empty visible list differs from an unsupported attribute.
+            visible_first = role in ("AXScrollArea", "AXWebArea", "AXTable", "AXOutline", "AXList")
+            first, fallback = (
+                ("AXVisibleChildren", "AXChildren") if visible_first else ("AXChildren", "AXVisibleChildren")
+            )
+            children = _ax_attr(AS, elem, first)
+            if children is None or (not visible_first and not children):
+                children = _ax_attr(AS, elem, fallback)
             if children:
                 for child in children:
-                    queue.append((child, depth + 1))
+                    queue.append((child, depth + 1, clip))
 
     combined = (primary + secondary)[:max_candidates]
     for idx, cand in enumerate(combined):
@@ -317,6 +344,7 @@ def press_candidate(
     *,
     allow_mouse_fallback: bool = False,
     retained_only: bool = False,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> tuple[bool, str]:
     """Click a candidate, strongly preferring silent background `AXPress` (zero focus steal)."""
     try:
@@ -324,11 +352,19 @@ def press_candidate(
     except Exception as exc:
         return False, f"ApplicationServices unavailable: {exc}"
 
+    if not desktop_available():
+        return False, "desktop_locked"
+
     # 1. Direct AXPress on retained AX element (works on background windows!).
     if candidate.ax_ref is not None:
         try:
             if retained_only and not _ax_attr(AS, candidate.ax_ref, "AXEnabled"):
                 return False, "ax_disabled_or_unavailable"
+            # AXEnabled is a synchronous cross-process call. The user can stop while it waits.
+            if cancelled():
+                return False, "cancelled"
+            if not desktop_available():
+                return False, "desktop_locked"
             err = AS.AXUIElementPerformAction(candidate.ax_ref, "AXPress")
             if err == 0:
                 return True, "ax_press_background"
@@ -348,6 +384,10 @@ def press_candidate(
             if cur is None:
                 break
             if "AXPress" in _ax_actions(AS, cur):
+                if cancelled():
+                    return False, "cancelled"
+                if not desktop_available():
+                    return False, "desktop_locked"
                 if AS.AXUIElementPerformAction(cur, "AXPress") == 0:
                     return True, "ax_press_at_point"
             cur = _ax_attr(AS, cur, "AXParent")
@@ -355,6 +395,10 @@ def press_candidate(
         pass
 
     # 3. Optional Quartz mouse fallback (opt-in only; restores cursor position right after).
+    if cancelled():
+        return False, "cancelled"
+    if not desktop_available():
+        return False, "desktop_locked"
     if not allow_mouse_fallback:
         return False, "ax_press_unavailable (pass --allow-mouse to enable Quartz click fallback)"
 
@@ -380,6 +424,7 @@ def set_candidate_text(
     text: str,
     *,
     submit: bool = False,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> tuple[bool, str]:
     """Set text on an AX text field in the background without stealing focus.
 
@@ -389,15 +434,25 @@ def set_candidate_text(
         return False, "blocked_secure_text_field"
     if candidate.ax_ref is None:
         return False, "ax_ref_unavailable_for_text_input"
+    failure = "ax_set_value_failed"
     try:
         import ApplicationServices as AS
 
+        if cancelled():
+            return False, "cancelled"
+        if not desktop_available():
+            return False, "desktop_locked"
         err = AS.AXUIElementSetAttributeValue(candidate.ax_ref, "AXValue", str(text))
         if err != 0:
             return False, f"ax_set_value_error_{err}"
         if submit:
-            # Try AXConfirm first (works on search fields & forms silently in background).
-            AS.AXUIElementPerformAction(candidate.ax_ref, "AXConfirm")
+            # AXValue was already delivered. Cancellation must prevent the distinct submit operation.
+            failure = "ax_value_set_but_confirm_failed"
+            if cancelled() or not desktop_available():
+                return False, "ax_value_set_but_confirm_cancelled"
+            confirm = AS.AXUIElementPerformAction(candidate.ax_ref, "AXConfirm")
+            if confirm != 0:
+                return False, f"ax_value_set_but_confirm_failed_{confirm}"
         return True, "ax_set_value_background"
     except Exception as exc:
-        return False, f"ax_set_value_failed: {exc}"
+        return False, f"{failure}_{type(exc).__name__}"

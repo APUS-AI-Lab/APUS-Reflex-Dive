@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 from ..core.events import EmergencyBrake
 from ..types import Candidate, CapturedFrame, Rect, WindowInfo
@@ -58,12 +59,19 @@ class MacActionActuator:
 
     actuator_id: str = "macos_ax_press"
 
-    def __init__(self, brake: EmergencyBrake | None = None, *, retained_only: bool = False) -> None:
+    def __init__(
+        self,
+        brake: EmergencyBrake | None = None,
+        *,
+        retained_only: bool = False,
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> None:
+        self._cancelled = cancelled
         self._retained_only = retained_only
         self._brake = brake or EmergencyBrake()
 
     def is_locked(self) -> bool:
-        return self._brake.is_engaged
+        return self._brake.is_engaged or self._cancelled()
 
     def emergency_stop(self) -> None:
         self._brake.engage("MacActionActuator emergency stop")
@@ -77,7 +85,10 @@ class MacActionActuator:
         if self.is_locked():
             return False, f"blocked_by_emergency_stop: {self._brake.reason}"
         return press_candidate(
-            candidate, allow_mouse_fallback=allow_mouse_fallback, retained_only=self._retained_only
+            candidate,
+            allow_mouse_fallback=allow_mouse_fallback,
+            retained_only=self._retained_only,
+            cancelled=self.is_locked,
         )
 
     def type_text(
@@ -89,7 +100,7 @@ class MacActionActuator:
     ) -> tuple[bool, str]:
         if self.is_locked():
             return False, f"blocked_by_emergency_stop: {self._brake.reason}"
-        return set_candidate_text(candidate, text, submit=submit)
+        return set_candidate_text(candidate, text, submit=submit, cancelled=self.is_locked)
 
     def highlight(
         self,

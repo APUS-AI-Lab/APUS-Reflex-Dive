@@ -73,8 +73,15 @@ class EmergencyBrake:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._engaged = False
+        self._generation = 0
         self._reason = ""
         self._engaged_at = 0.0
+
+    @property
+    def generation(self) -> int:
+        """Increasing stop count, so releasing the latch cannot revive old plans."""
+        with self._lock:
+            return self._generation
 
     @property
     def is_engaged(self) -> bool:
@@ -88,6 +95,7 @@ class EmergencyBrake:
 
     def engage(self, reason: str = "Emergency stop engaged") -> None:
         with self._lock:
+            self._generation += 1
             self._engaged = True
             self._reason = reason
             self._engaged_at = time.time()

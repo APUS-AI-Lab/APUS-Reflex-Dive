@@ -96,15 +96,11 @@ def evaluate_app_policy(
     }
     matched_key = ""
     matched_policy = PrivacyPolicy.ALLOW
-    custom_lower = {k.strip().lower() for k in (custom_rules or {})}
 
     for pattern, pol in rules.items():
         if pattern in haystack:
-            # Explicit custom rule overrides default for the same key; otherwise take strictest.
-            if pattern in custom_lower and matched_key not in custom_lower:
-                matched_key = pattern
-                matched_policy = pol
-            elif severity[pol] > severity[matched_policy] or not matched_key:
+            # Exact-key overrides were merged above. A broader ALLOW cannot weaken another rule.
+            if severity[pol] > severity[matched_policy] or not matched_key:
                 matched_key = pattern
                 matched_policy = pol
 

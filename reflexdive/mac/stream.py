@@ -34,6 +34,7 @@ class StreamFrame:
 def _live(window: WindowInfo) -> tuple[WindowInfo, float]:
     import Quartz as Q
 
+    capture.require_desktop()
     if not capture.screen_recording_granted():
         raise CaptureError("Screen Recording permission unavailable")
     rows = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionIncludingWindow, window.window_id)

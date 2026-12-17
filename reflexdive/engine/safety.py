@@ -16,7 +16,7 @@ HIGH_RISK_PATTERNS = re.compile(
     r"send|send all|reply all|publish|post publicly|submit order|confirm payment|"
     r"grant permission|allow access|authorize|sign in|password|passcode|otp"
     r")\b|"
-    r"(付款|立即支付|确认支付|提交订单|转账|扣款|购买|永久删除|清空废纸篓|彻底删除|"
+    r"(付款|支付|删除|发送|提交订单|转账|扣款|购买|永久删除|清空废纸篓|彻底删除|"
     r"全部回复|群发|发送给|公开发布|密码|授权访问|允许访问)",
     re.IGNORECASE,
 )

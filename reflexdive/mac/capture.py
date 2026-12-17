@@ -20,6 +20,26 @@ class CaptureError(RuntimeError):
     """Raised when macOS screen/window capture fails (e.g. missing Screen Recording permission)."""
 
 
+def desktop_available() -> bool:
+    """TCC may remain granted after the user has locked or left this console."""
+    try:
+        import Quartz as Q
+
+        state = Q.CGSessionCopyCurrentDictionary()
+        return bool(
+            state
+            and state.get("kCGSessionOnConsoleKey", True)
+            and not state.get("CGSSessionScreenIsLocked", False)
+        )
+    except Exception:
+        return False
+
+
+def require_desktop() -> None:
+    if not desktop_available():
+        raise CaptureError("Desktop locked or unavailable")
+
+
 def _wait_completion(fn: Any, timeout: float = 5.0) -> tuple[Any, ...]:
     done = threading.Event()
     box: dict[str, tuple[Any, ...]] = {}
@@ -96,6 +116,8 @@ def list_windows(*, include_untitled: bool = False, min_size: float = 80.0) -> l
     import AppKit
     import Quartz as Q
 
+    if not desktop_available():
+        return []
     opts = Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements
     raw_list = Q.CGWindowListCopyWindowInfo(opts, Q.kCGNullWindowID) or []
 
@@ -148,6 +170,7 @@ def find_window(query: str) -> WindowInfo | None:
         for w in wins:
             if w.window_id == wid:
                 return w
+        return None  # Never reinterpret a closed numeric target as a title.
 
     ql = q.lower()
     # 2. Exact app name or title match (prefer largest area)
@@ -188,6 +211,7 @@ def capture_window(
     """Capture a single macOS window cleanly in the background via ScreenCaptureKit."""
     import ScreenCaptureKit as SCK
 
+    require_desktop()
     content = _get_shareable_content()
     sc_win = next((w for w in content.windows() if int(w.windowID()) == window.window_id), None)
     if sc_win is None:
@@ -238,6 +262,7 @@ def capture_window(
     if cgimg is None:
         raise CaptureError(f"Window screenshot failed for {window.display_label}: {error}")
 
+    require_desktop()
     pil = _cgimage_to_pil(cgimg)
     return CapturedFrame(
         image=pil,
@@ -255,14 +280,20 @@ def capture_display(
     shows_cursor: bool = False,
 ) -> CapturedFrame:
     """Capture the main macOS display via ScreenCaptureKit."""
+    import Quartz as Q
     import ScreenCaptureKit as SCK
 
+    require_desktop()
+    main_id = Q.CGMainDisplayID()
     bounds, scale = primary_display_bounds()
     content = _get_shareable_content()
     displays = list(content.displays() or [])
     if not displays:
         raise CaptureError("No shareable display found")
-    sc_display = displays[0]
+    # The shareable display array is not ordered by the user's primary monitor.
+    sc_display = next((d for d in displays if d.displayID() == main_id), None)
+    if sc_display is None or Q.CGMainDisplayID() != main_id:
+        raise CaptureError("Main display changed or is not shareable")
 
     target_w, target_h = _fit_size(int(bounds.w * scale), int(bounds.h * scale), max_edge)
     filt = SCK.SCContentFilter.alloc().initWithDisplay_excludingApplications_exceptingWindows_(
@@ -282,6 +313,9 @@ def capture_display(
     if cgimg is None:
         raise CaptureError(f"Display screenshot failed: {error}")
 
+    require_desktop()
+    if Q.CGMainDisplayID() != main_id:
+        raise CaptureError("Main display changed during capture")
     pil = _cgimage_to_pil(cgimg)
     return CapturedFrame(
         image=pil,
