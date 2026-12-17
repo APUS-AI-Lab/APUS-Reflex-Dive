@@ -142,7 +142,7 @@
       cfg_saving: "正在保存…",
       cfg_invalid_url: "请输入有效的 HTTP(S) 地址，不含账号、参数或片段。",
       cfg_missing_model: "请填写模型名称。",
-      cfg_replace_key: "服务地址已变，请输入新密钥或选择清除。",
+      cfg_replace_key: "服务地址已变，请输入该地址的密钥，或选择清除。",
       cfg_cli_auth: "本机 CLI · 仅检查可执行文件，登录状态未验证。",
       cfg_cli_unavailable: "未检测到可执行文件，请安装或切换 CLI。",
       cfg_cli_preferred: "自动首选",
@@ -246,7 +246,7 @@
       msg_braked: "已触发红灯安全刹车",
       msg_done: (q) => `已完成：${q}`,
       task_control_timeout: "未收到确认，请先核对任务状态，避免重复操作。",
-      cfg_key_change: "服务地址变了。请更换密钥，或在环境变量中同时指定服务地址和密钥。",
+      cfg_env_key_change: "环境变量中的密钥未指定服务地址。请同时设置这两个值，或移除该环境变量中的密钥。",
       msg_stopped_all: "已停止任务和后台守护",
       msg_clipping: "正在识别屏幕并收纳...",
       msg_clipped: (app, cat) => `已收纳至 ${app}（${cat}）`,
@@ -380,7 +380,7 @@
       cfg_saving: "Saving…",
       cfg_invalid_url: "Use an HTTP(S) URL without credentials, query or fragment.",
       cfg_missing_model: "Enter a model ID.",
-      cfg_replace_key: "Address changed. Enter a new key or choose Clear.",
+      cfg_replace_key: "The service address changed. Enter its API key or choose Clear.",
       cfg_cli_auth: "Local CLIs · Executables detected. Sign-in unverified.",
       cfg_cli_unavailable: "Executable not found. Install it or switch CLIs.",
       cfg_cli_preferred: "Auto pick",
@@ -484,7 +484,7 @@
       msg_braked: "Red-Light Safety Brake engaged",
       msg_done: (q) => `Completed: ${q}`,
       task_control_timeout: "No confirmation yet. Check the task before trying again.",
-      cfg_key_change: "The service address changed. Enter a new key or configure both the URL and key in the environment.",
+      cfg_env_key_change: "The environment API key has no matching service URL. Set both values in the environment or unset that API key.",
       msg_stopped_all: "Tasks and background guards stopped",
       msg_clipping: "Scanning screen & clipping...",
       msg_clipped: (app, cat) => `Clipped to ${app} (${cat})`,
@@ -722,7 +722,7 @@
       msg_braked: "赤信号安全ブレーキが作動しました",
       msg_done: (q) => `完了：${q}`,
       task_control_timeout: "応答がありません。再操作の前にタスクの状態を確認してください。",
-      cfg_key_change: "接続先が変わりました。新しいキーを入力するか、環境変数で URL とキーを両方指定してください。",
+      cfg_env_key_change: "環境変数の API キーに対応する URL がありません。環境変数で両方を設定するか、その API キーを解除してください。",
       msg_stopped_all: "タスクと監視を停止しました",
       msg_clipping: "画面を解析して保存中...",
       msg_clipped: (app, cat) => `${app} に保存（${cat}）`,
@@ -856,7 +856,7 @@
       cfg_saving: "저장 중…",
       cfg_invalid_url: "인증 정보, 쿼리, 프래그먼트 없는 HTTP(S) URL을 입력하세요.",
       cfg_missing_model: "모델 이름을 입력하세요.",
-      cfg_replace_key: "주소가 변경되었습니다. 새 키를 입력하거나 삭제하세요.",
+      cfg_replace_key: "서비스 주소가 변경되었습니다. 해당 주소의 API 키를 입력하거나 삭제하세요.",
       cfg_cli_auth: "로컬 CLI · 실행 파일만 확인하며 로그인은 확인하지 않았습니다.",
       cfg_cli_unavailable: "실행 파일이 없습니다. 설치하거나 다른 CLI를 선택하세요.",
       cfg_cli_preferred: "자동 우선",
@@ -960,7 +960,7 @@
       msg_braked: "빨간불 안전 브레이크로 차단됨",
       msg_done: (q) => `완료: ${q}`,
       task_control_timeout: "응답이 없습니다. 다시 실행하기 전에 작업 상태를 확인하세요.",
-      cfg_key_change: "서비스 주소가 변경되었습니다. 새 키를 입력하거나 환경 변수에 주소와 키를 함께 설정하세요.",
+      cfg_env_key_change: "환경 변수의 API 키에 연결된 서비스 주소가 없습니다. 주소와 키를 함께 설정하거나 해당 키의 환경 변수를 해제하세요.",
       msg_stopped_all: "작업과 백그라운드 감시를 중지했습니다",
       msg_clipping: "화면 분석 및 저장 중...",
       msg_clipped: (app, cat) => `${app}에 저장됨 (${cat})`,
@@ -1832,8 +1832,9 @@
       if (res.status) renderStatus(res.status);
       feedback(t(newerDraft ? "cfg_unsaved" : res.status?.health?.ok ? "msg_connected" : "msg_saved"));
     } catch (err) {
-      feedback(/Changing .* origin|Pair the environment API key/.test(err.message)
-        ? t("cfg_key_change") : err.message, true);
+      const message = /^Pair the environment API key/.test(err.message) ? "cfg_env_key_change" :
+        /^Changing .* origin/.test(err.message) ? "cfg_replace_key" : null;
+      feedback(message ? t(message) : err.message, true);
     } finally {
       saving = $("btnSaveConfig").disabled = false;
     }
