@@ -1092,6 +1092,16 @@
     $("viewSettings").hidden = !isSettings;
   }
 
+  function openVoiceSetupIfNeeded() {
+    const perms = state?.permissions;
+    if (perms?.local_whisper !== false || perms.voice_install?.status === "installed") return false;
+    showLatest(t("voice_need_install"), "amber");
+    showView("settings");
+    $("permDisclosure").open = true;
+    $("permList").querySelector("[data-voice-setup]")?.scrollIntoView({ block: "center" });
+    return true;
+  }
+
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) loadAll(false);
     else if ($("taskPointer").value !== "off") taskPanel.targetChanged();
@@ -1435,6 +1445,7 @@
     rows.forEach((r) => {
       const li = document.createElement("li");
       li.className = "perm-row";
+      if (r.isVoice) li.dataset.voiceSetup = "";
       li.innerHTML = `<span></span><span class="pr"></span>`;
       li.querySelector("span:first-child").textContent = r.name;
       const right = li.querySelector(".pr");
@@ -1617,6 +1628,7 @@
           await api("/api/action", { method: "POST", body: { action: "stop_recipe", name } });
           return loadAll(false);
         }
+        if (id === "voice" && (taskBusy || openVoiceSetupIfNeeded())) return;
         const target = taskPanel.requireTarget();
         if (!target) return;
         if (id === "watch_restock") {
@@ -1649,13 +1661,6 @@
         } else if (id === "catch") {
           await api("/api/action", { method: "POST", body: { action: "catch_toggle", window: target } });
         } else if (id === "voice") {
-          if (taskBusy) return;
-          if (state?.permissions?.voice_runtime === false) {
-            showLatest(t("voice_need_install"), "amber");
-            showView("settings");
-            if ($("permDisclosure")) $("permDisclosure").open = true;
-            return;
-          }
           await api("/api/action", { method: "POST", body: { action: "voice_toggle", window: target } });
         }
         loadAll(false);
@@ -1732,12 +1737,7 @@
   });
 
   $("btnVoiceToggle").addEventListener("click", async () => {
-    if (state && state.permissions && state.permissions.voice_runtime === false) {
-      showLatest(t("voice_need_install"), "amber");
-      showView("settings");
-      if ($("permDisclosure")) $("permDisclosure").open = true;
-      return;
-    }
+    if (openVoiceSetupIfNeeded()) return;
     showLatest("");
     await taskPanel.start({ voice: true });
   });
