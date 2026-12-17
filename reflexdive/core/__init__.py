@@ -1,11 +1,4 @@
-"""Shared core contracts enabling multi-edition & hardware-agnostic execution.
-
-Both commercial branches inherit directly from this package on `main`:
-- `edition/software-pro`      -> macOS native Pro edition (entitlements, model manager,
-                                 smart privacy router, Oops Guard, Safe Form, Quick Clip)
-- `edition/hardware-companion` -> Reflex Puck (physical E-Stop/knob/LED companion) and
-                                 Reflex Dock (HDMI/UVC KVM ScreenSource + USB-HID Actuator)
-"""
+"""Core execution contracts, event bus, and privacy policy primitives for APUS Reflex SkyDive."""
 
 from .events import (
     CompanionInput,

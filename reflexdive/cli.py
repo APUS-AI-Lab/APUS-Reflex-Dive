@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import sys
 from pathlib import Path
-from typing import Any, Callable
 
 from . import __version__
 from .audio.stt import find_local_model_dir
@@ -378,36 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rrun.add_argument("-w", "--window", help="Override target window")
     p_rrun.add_argument("--once", action="store_true", help="Run a single inspection cycle and exit")
 
-    # 8. Optional Edition CLI plugins (`edition/software-pro` & `edition/hardware-companion`)
-    # Dynamically loaded so commercial & hardware branches stay zero-conflict with `main`.
-    for plugin_mod in _discover_edition_plugins():
-        register_fn = getattr(plugin_mod, "register_cli", None)
-        if callable(register_fn):
-            register_fn(sub)
-
     return parser
-
-
-def _discover_edition_plugins() -> list[Any]:
-    plugins: list[Any] = []
-    for mod_name in ("reflexdive.pro.cli_pro", "reflexdive.hardware.cli_hw"):
-        try:
-            plugins.append(importlib.import_module(mod_name))
-        except ImportError:
-            continue
-    return plugins
-
-
-def _dispatch_edition_command(cfg: Config, args: argparse.Namespace) -> int | None:
-    for plugin_mod in _discover_edition_plugins():
-        dispatch_fn: Callable[[Config, argparse.Namespace], int | None] | None = getattr(
-            plugin_mod, "dispatch_cli", None
-        )
-        if callable(dispatch_fn):
-            res = dispatch_fn(cfg, args)
-            if res is not None:
-                return res
-    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -493,11 +462,6 @@ def main(argv: list[str] | None = None) -> int:
                 cli_args = recipe_to_cli_args(rec, window_override=args.window, once=args.once)
                 return main(cli_args)
             return 1
-
-        # Delegate to edition-specific commands (`pro`, `guard`, `form`, `clip`, `hw`) if installed.
-        plugin_rc = _dispatch_edition_command(cfg, args)
-        if plugin_rc is not None:
-            return plugin_rc
 
         client = make_client(cfg)
 

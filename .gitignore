@@ -15,5 +15,3 @@ captures/
 *.wav
 *.tmp
 .Codex/
-infra/cloudflare-worker/node_modules/
-infra/cloudflare-worker/.wrangler/

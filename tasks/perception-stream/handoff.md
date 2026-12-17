@@ -43,7 +43,7 @@
 - [ ] 短测达标后做三小时长测和整机功耗对照
 
 ## 分支与部署
-worktree-perception-stream 基于 1784cd4，本地提交，未合并、部署、推送或跑 CI。全仓格式检查尚有 22 个未触及文件未通过。
+worktree-perception-stream 基于 1784cd4。合并准备中已单独提交全仓 Ruff 格式修复 d32dd4a，22 个文件语法树一致，合并候选与保留本地改动的预演各 48 项通过。用 git log 和 origin/main 核对最终合并情况。未部署。
 
 ## 冷启动 checklist
 - [ ] 先读 docs/perception-stream/verification.md 和 usage.md

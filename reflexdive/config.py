@@ -74,12 +74,6 @@ class Config:
     include_default_privacy_guards: bool = True
     privacy_policies: dict[str, str] = field(default_factory=dict)
 
-    # Edition & hardware companion hooks (used by edition/software-pro & edition/hardware-companion)
-    edition_tier: str = "free"  # "free" | "pro" | "family" | "lifetime_byok"
-    license_key: str | None = None
-    hardware_port: str = ""  # e.g. "/dev/cu.usbmodem..." or "ws://127.0.0.1:8790"
-    hardware_mode: str = "none"  # "none" | "puck" | "dock"
-
 
 def _toml_str(val: str) -> str:
     escaped = val.replace("\\", "\\\\").replace('"', '\\"')
@@ -139,24 +133,6 @@ def render_config_toml(cfg: Config) -> str:
     ]
     for app_key, pol in sorted(cfg.privacy_policies.items()):
         lines.append(f"{_toml_str(app_key)} = {_toml_str(pol)}")
-    if cfg.edition_tier != "free" or cfg.license_key:
-        lines.extend(
-            [
-                "",
-                "[edition]",
-                f"tier = {_toml_str(cfg.edition_tier)}",
-                f"license_key = {_toml_str(cfg.license_key or '')}",
-            ]
-        )
-    if cfg.hardware_mode != "none" or cfg.hardware_port:
-        lines.extend(
-            [
-                "",
-                "[hardware]",
-                f"mode = {_toml_str(cfg.hardware_mode)}       # none | puck | dock",
-                f"port = {_toml_str(cfg.hardware_port)}",
-            ]
-        )
     lines.append("")
     return "\n".join(lines)
 
@@ -206,8 +182,6 @@ def load_config(path: Path | None = None) -> Config:
     privacy = raw.get("privacy", {}) if isinstance(raw.get("privacy"), dict) else {}
     privacy_apps_raw = privacy.get("apps", {}) if isinstance(privacy.get("apps"), dict) else {}
     privacy_policies = {str(k): str(v) for k, v in privacy_apps_raw.items()}
-    edition = raw.get("edition", {}) if isinstance(raw.get("edition"), dict) else {}
-    hardware = raw.get("hardware", {}) if isinstance(raw.get("hardware"), dict) else {}
 
     backend = (os.environ.get("REFLEXDIVE_BACKEND") or str(reflex.get("backend") or "remote")).strip().lower()
     if backend not in ("remote", "mlx", "ollama", "auto"):
@@ -280,17 +254,6 @@ def load_config(path: Path | None = None) -> Config:
             "REFLEXDIVE_DEFAULT_PRIVACY_GUARDS", bool(privacy.get("include_default_guards", True))
         ),
         privacy_policies=privacy_policies,
-        edition_tier=os.environ.get("REFLEXDIVE_EDITION_TIER", str(edition.get("tier", "free")))
-        .strip()
-        .lower(),
-        license_key=(
-            os.environ.get("REFLEXDIVE_LICENSE_KEY")
-            or (str(edition["license_key"]).strip() if edition.get("license_key") else None)
-        ),
-        hardware_mode=os.environ.get("REFLEXDIVE_HARDWARE_MODE", str(hardware.get("mode", "none")))
-        .strip()
-        .lower(),
-        hardware_port=os.environ.get("REFLEXDIVE_HARDWARE_PORT", str(hardware.get("port", ""))).strip(),
     )
 
 
