@@ -65,11 +65,7 @@ class ReflexResponse:
                 if not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v):
                     probs[str(k)] = float(v)
         conf_raw = row.get("confidence")
-        if (
-            not isinstance(conf_raw, bool)
-            and isinstance(conf_raw, (int, float))
-            and math.isfinite(conf_raw)
-        ):
+        if not isinstance(conf_raw, bool) and isinstance(conf_raw, (int, float)) and math.isfinite(conf_raw):
             conf = float(conf_raw)
         else:
             conf = probs.get(chosen, 0.0)
@@ -276,9 +272,7 @@ class ReflexClient:
             return conn
         if self.scheme == "https":
             ctx = ssl.create_default_context()
-            conn = http.client.HTTPSConnection(
-                self.host, self.port, timeout=self.timeout, context=ctx
-            )
+            conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=ctx)
         else:
             conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
         self._local.conn = conn
@@ -327,9 +321,7 @@ class ReflexClient:
                 if resp.will_close:
                     self._reset()
                 if resp.status >= 400:
-                    raise ReflexError(
-                        f"Decision endpoint ({self.protocol}) returned HTTP {resp.status}"
-                    )
+                    raise ReflexError(f"Decision endpoint ({self.protocol}) returned HTTP {resp.status}")
                 parsed = json.loads(data) if data else {}
                 if not isinstance(parsed, dict):
                     raise ReflexError("Decision endpoint returned non-object JSON")
@@ -357,9 +349,7 @@ class ReflexClient:
 
             data, ms = self._request_json("GET", "/v1/models")
             models = [
-                str(m.get("id"))
-                for m in (data.get("data") or [])
-                if isinstance(m, dict) and m.get("id")
+                str(m.get("id")) for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")
             ]
             return True, models[:8] or [self.model], ms
         except ReflexError:
@@ -483,12 +473,9 @@ class ReflexClient:
             path = "/v1/systemone"
 
         elif self.protocol == "openrouter":
-            state_str = (
-                json.dumps(state, ensure_ascii=False) if not isinstance(state, str) else state
-            )
+            state_str = json.dumps(state, ensure_ascii=False) if not isinstance(state, str) else state
             state_parts: Any = (
-                [state_str]
-                + [{"type": "image_url", "image_url": {"url": u}} for u in images]
+                [state_str] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
                 if images
                 else state_str
             )
@@ -496,9 +483,7 @@ class ReflexClient:
             path = "/v1/decisions"
 
         elif self.protocol == "google":
-            state_str = (
-                json.dumps(state, ensure_ascii=False) if not isinstance(state, str) else state
-            )
+            state_str = json.dumps(state, ensure_ascii=False) if not isinstance(state, str) else state
             if images:
                 input_parts: list[dict[str, Any]] = []
                 for url in images:
@@ -545,8 +530,7 @@ class ReflexClient:
                             "type": "choice",
                             "instructions": spec.get("instructions", ""),
                             "choices": [
-                                {"value": k, **({"description": v} if v else {})}
-                                for k, v in crit.items()
+                                {"value": k, **({"description": v} if v else {})} for k, v in crit.items()
                             ],
                         }
                     )
@@ -558,8 +542,7 @@ class ReflexClient:
                             "type": "score",
                             "instructions": spec.get("instructions", ""),
                             "levels": [
-                                {"label": str(i), "description": str(lv)}
-                                for i, lv in enumerate(crit_list)
+                                {"label": str(i), "description": str(lv)} for i, lv in enumerate(crit_list)
                             ],
                         }
                     )
@@ -588,11 +571,7 @@ class ReflexClient:
         try:
             reply, ms = self._request_json("POST", path, payload, extra_headers=extra_headers)
         except ReflexError as exc:
-            if (
-                self.protocol == "apus"
-                and "cache_salt" in payload
-                and "HTTP 422" in str(exc)
-            ):
+            if self.protocol == "apus" and "cache_salt" in payload and "HTTP 422" in str(exc):
                 # Strict APUS-Reflex-2.1-Think-S / Loop schemas reject extra fields like cache_salt.
                 self._supports_cache_salt = False
                 payload = {k: v for k, v in payload.items() if k != "cache_salt"}
@@ -607,17 +586,11 @@ class ReflexClient:
             usage=reply.get("usage") if isinstance(reply.get("usage"), dict) else {},
         )
 
-    def _prepare_frame_url(
-        self, frame: CapturedFrame, candidates: list[Candidate] | None = None
-    ) -> str:
+    def _prepare_frame_url(self, frame: CapturedFrame, candidates: list[Candidate] | None = None) -> str:
         img = (
-            annotate_candidates_som(frame, candidates)
-            if (self.draw_som_tags and candidates)
-            else frame.image
+            annotate_candidates_som(frame, candidates) if (self.draw_som_tags and candidates) else frame.image
         )
-        return encode_image_data_url(
-            img, max_edge=self.max_edge, jpeg_quality=self.jpeg_quality
-        )
+        return encode_image_data_url(img, max_edge=self.max_edge, jpeg_quality=self.jpeg_quality)
 
     # ------------------------------------------------------------------
     # High-level Reflex-First single-pass primitives for the 5 toC recipes

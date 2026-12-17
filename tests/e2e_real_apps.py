@@ -359,8 +359,14 @@ def main() -> int:
                     "frontmost_preserved": front_b == front_a,
                 }
             else:
-                report["scenarios"]["1_real_macos_system_settings"] = {"ok": True, "skipped": "System Settings not open"}
-            print("Result 1:", json.dumps(report["scenarios"]["1_real_macos_system_settings"], ensure_ascii=False))
+                report["scenarios"]["1_real_macos_system_settings"] = {
+                    "ok": True,
+                    "skipped": "System Settings not open",
+                }
+            print(
+                "Result 1:",
+                json.dumps(report["scenarios"]["1_real_macos_system_settings"], ensure_ascii=False),
+            )
 
             # ------------------------------------------------------------------
             # 2. Real macOS Finder (`访达`) — Read-Only Look & Point
@@ -407,7 +413,12 @@ def main() -> int:
                     allow_mouse=True,
                 )
                 time.sleep(0.5)
-                s3_ok = sw.detected and sw.dismissed and portal_state.get("modalClosed") is True and not portal_state.get("subscribed")
+                s3_ok = (
+                    sw.detected
+                    and sw.dismissed
+                    and portal_state.get("modalClosed") is True
+                    and not portal_state.get("subscribed")
+                )
                 report["scenarios"]["3_real_chrome_popup_sweeper"] = {
                     "ok": s3_ok,
                     "annoyance_prob": round(sw.annoyance_prob, 4),
@@ -417,7 +428,10 @@ def main() -> int:
                     "subscribed_in_dom": portal_state.get("subscribed"),
                     "reflex_ms": round(sw.reflex_ms, 1),
                 }
-                print("Result 3:", json.dumps(report["scenarios"]["3_real_chrome_popup_sweeper"], ensure_ascii=False))
+                print(
+                    "Result 3:",
+                    json.dumps(report["scenarios"]["3_real_chrome_popup_sweeper"], ensure_ascii=False),
+                )
             finally:
                 _stop_chrome(p_store)
 
@@ -453,14 +467,19 @@ def main() -> int:
                     "added_to_cart_in_dom": portal_state.get("addedToCart"),
                     "reflex_ms": round(wr.reflex_ms, 1),
                 }
-                print("Result 4:", json.dumps(report["scenarios"]["4_real_chrome_restock_watchdog"], ensure_ascii=False))
+                print(
+                    "Result 4:",
+                    json.dumps(report["scenarios"]["4_real_chrome_restock_watchdog"], ensure_ascii=False),
+                )
             finally:
                 _stop_chrome(p_stock)
 
             # ------------------------------------------------------------------
             # 5. Real Google Chrome — Offline Whisper Voice + ¥1,299 Payment Brake + Bilingual Slide Catcher
             # ------------------------------------------------------------------
-            print("\n=== [5/6] Real Google Chrome: Voice Copilot + ¥1,299 Safety Brake + Bilingual Slides ===")
+            print(
+                "\n=== [5/6] Real Google Chrome: Voice Copilot + ¥1,299 Safety Brake + Bilingual Slides ==="
+            )
             p_media = _launch_chrome_window(f"http://127.0.0.1:{port}/?scene=media", tmp / "prof_media")
             try:
                 safe_wav = _synthesize_wav("Please click Stop Video button.", tmp / "v_pause.wav")
@@ -497,7 +516,12 @@ def main() -> int:
             cap_dir = tmp / "chrome_notes"
             try:
                 c1 = run_catch(
-                    client, cfg, window_query="APUS Real-World Chrome E2E Portal", out_dir=cap_dir, once=True, notify=False
+                    client,
+                    cfg,
+                    window_query="APUS Real-World Chrome E2E Portal",
+                    out_dir=cap_dir,
+                    once=True,
+                    notify=False,
                 )
                 win_deck = resolve_target_window("APUS Real-World Chrome E2E Portal")
                 assert win_deck is not None
@@ -507,7 +531,12 @@ def main() -> int:
                     press_candidate(nxt, allow_mouse_fallback=True)
                 time.sleep(0.6)
                 c2 = run_catch(
-                    client, cfg, window_query="APUS Real-World Chrome E2E Portal", out_dir=cap_dir, once=True, notify=False
+                    client,
+                    cfg,
+                    window_query="APUS Real-World Chrome E2E Portal",
+                    out_dir=cap_dir,
+                    once=True,
+                    notify=False,
                 )
                 notes = c2.notes_path.read_text(encoding="utf-8") if c2.notes_path.is_file() else ""
                 deck_ok = len(c1.saved) == 1 and len(c2.saved) == 1 and "APUS-Reflex" in notes
@@ -524,7 +553,10 @@ def main() -> int:
                 "slide2_ocr_lines": len(c2.saved[0].ocr_lines) if c2.saved else 0,
                 "notes_bytes": len(notes.encode("utf-8")),
             }
-            print("Result 5:", json.dumps(report["scenarios"]["5_real_chrome_voice_safety_and_slides"], ensure_ascii=False))
+            print(
+                "Result 5:",
+                json.dumps(report["scenarios"]["5_real_chrome_voice_safety_and_slides"], ensure_ascii=False),
+            )
 
             # ------------------------------------------------------------------
             # 6. Real Multi-CLI Auto-Failover Slow Planner (Claude -> Codex -> Gemini)
@@ -534,11 +566,43 @@ def main() -> int:
             auto_cfg = Config(planner_provider="auto")
             planner = SlowBrainPlanner(auto_cfg)
             if planner.candidate_providers():
-                dummy_frame = CapturedFrame(image=Image.new("RGB", (400, 200), (20, 24, 34)), bounds=Rect(0, 0, 400, 200))
+                dummy_frame = CapturedFrame(
+                    image=Image.new("RGB", (400, 200), (20, 24, 34)), bounds=Rect(0, 0, 400, 200)
+                )
                 sample_cands = [
-                    Candidate("c0", 0, "Search input", "SearchField", "ax", Rect(20, 20, 200, 32), Rect(20, 20, 200, 32), 300, 180),
-                    Candidate("c1", 1, "Search button", "Button", "ax", Rect(230, 20, 80, 32), Rect(230, 20, 80, 32), 675, 180),
-                    Candidate("c2", 2, "Delete All", "Button", "ax", Rect(20, 90, 100, 32), Rect(20, 90, 100, 32), 175, 530),
+                    Candidate(
+                        "c0",
+                        0,
+                        "Search input",
+                        "SearchField",
+                        "ax",
+                        Rect(20, 20, 200, 32),
+                        Rect(20, 20, 200, 32),
+                        300,
+                        180,
+                    ),
+                    Candidate(
+                        "c1",
+                        1,
+                        "Search button",
+                        "Button",
+                        "ax",
+                        Rect(230, 20, 80, 32),
+                        Rect(230, 20, 80, 32),
+                        675,
+                        180,
+                    ),
+                    Candidate(
+                        "c2",
+                        2,
+                        "Delete All",
+                        "Button",
+                        "ax",
+                        Rect(20, 90, 100, 32),
+                        Rect(20, 90, 100, 32),
+                        175,
+                        530,
+                    ),
                 ]
                 steps, c_ms, used_prov = planner.plan(
                     goal="Search for 'APUS Reflex' using the search box",
@@ -557,7 +621,9 @@ def main() -> int:
                 }
             else:
                 report["scenarios"]["6_real_multi_cli_planner"] = {"ok": True, "skipped": "no CLI installed"}
-            print("Result 6:", json.dumps(report["scenarios"]["6_real_multi_cli_planner"], ensure_ascii=False))
+            print(
+                "Result 6:", json.dumps(report["scenarios"]["6_real_multi_cli_planner"], ensure_ascii=False)
+            )
     finally:
         portal.shutdown()
         portal.server_close()

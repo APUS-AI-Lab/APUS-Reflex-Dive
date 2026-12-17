@@ -77,7 +77,9 @@ def _cursor_delta(p0: tuple[float, float], p1: tuple[float, float]) -> float:
     return round(math.hypot(p1[0] - p0[0], p1[1] - p0[1]), 2)
 
 
-def _http_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = None, token: str = "") -> dict[str, Any]:
+def _http_json(
+    url: str, *, method: str = "GET", body: dict[str, Any] | None = None, token: str = ""
+) -> dict[str, Any]:
     headers = {"Accept": "application/json"}
     if token:
         headers["X-ReflexDive-Token"] = token
@@ -126,7 +128,15 @@ def run_l1_cleanroom_dmg(dmg_path: Path, timeout_s: float = 180.0) -> dict[str, 
 
     try:
         att = subprocess.run(
-            ["/usr/bin/hdiutil", "attach", str(dmg_path), "-nobrowse", "-readonly", "-mountpoint", str(mount_dir)],
+            [
+                "/usr/bin/hdiutil",
+                "attach",
+                str(dmg_path),
+                "-nobrowse",
+                "-readonly",
+                "-mountpoint",
+                str(mount_dir),
+            ],
             capture_output=True,
             text=True,
         )
@@ -146,11 +156,17 @@ def run_l1_cleanroom_dmg(dmg_path: Path, timeout_s: float = 180.0) -> dict[str, 
         shutil.copytree(src_app, dst_app, symlinks=True)
 
         # Check codesign & Gatekeeper spctl honestly
-        cs = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(dst_app)], capture_output=True, text=True)
+        cs = subprocess.run(
+            ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(dst_app)],
+            capture_output=True,
+            text=True,
+        )
         res["codesign_strict_ok"] = cs.returncode == 0
         sp = subprocess.run(["/usr/sbin/spctl", "-a", "-vv", str(dst_app)], capture_output=True, text=True)
         res["gatekeeper_notarized"] = sp.returncode == 0
-        res["gatekeeper_detail"] = (sp.stderr or sp.stdout).strip().splitlines()[0] if (sp.stderr or sp.stdout).strip() else ""
+        res["gatekeeper_detail"] = (
+            (sp.stderr or sp.stdout).strip().splitlines()[0] if (sp.stderr or sp.stdout).strip() else ""
+        )
 
         # Simulate brand-new user HOME with ZERO pre-existing .venv / .reflexdive
         clean_home = clean_dir / "home"
@@ -222,7 +238,12 @@ def run_l1_cleanroom_dmg(dmg_path: Path, timeout_s: float = 180.0) -> dict[str, 
         # Clean up any child `reflexdive ui` spawned for this test port
         subprocess.run(["/usr/bin/pkill", "-f", "l1cleanroomverify"], check=False)
         if mounted:
-            subprocess.run(["/usr/bin/hdiutil", "detach", str(mount_dir), "-force"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            subprocess.run(
+                ["/usr/bin/hdiutil", "detach", str(mount_dir), "-force"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
         shutil.rmtree(mount_dir, ignore_errors=True)
         shutil.rmtree(clean_dir, ignore_errors=True)
 
@@ -252,7 +273,12 @@ def run_l2_app_and_perception(app_bundle: Path) -> dict[str, Any]:
     env = dict(os.environ)
     env["REFLEXDIVE_PORT"] = str(port)
     env["REFLEXDIVE_TOKEN"] = token
-    proc = subprocess.Popen([str(app_bundle / "Contents/MacOS/APUSReflexDive")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(
+        [str(app_bundle / "Contents/MacOS/APUSReflexDive")],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     try:
         deadline = time.monotonic() + 10.0
         status = None
@@ -411,7 +437,10 @@ def run_l3_l4_real_scenarios(evidence_dir: Path) -> dict[str, Any]:
                     "frontmost_unchanged": front_b == front_a,
                     "cursor_displacement_px": delta_px,
                     "reflex_ms": round(sw.reflex_ms, 1),
-                    "screenshots": [str(evidence_dir / "l4_1_sweeper_before.png"), str(evidence_dir / "l4_1_sweeper_after.png")],
+                    "screenshots": [
+                        str(evidence_dir / "l4_1_sweeper_before.png"),
+                        str(evidence_dir / "l4_1_sweeper_after.png"),
+                    ],
                 }
                 print("L4-1:", json.dumps(scenarios["1_zero_focus_steal_popup_sweeper"], ensure_ascii=False))
             finally:
@@ -450,7 +479,9 @@ def run_l3_l4_real_scenarios(evidence_dir: Path) -> dict[str, Any]:
                 latencies.append(wr.reflex_ms)
 
                 win_st = resolve_target_window("APUS Real-World Chrome E2E Portal")
-                sense(win_st, use_ocr=False, collect_candidates=False).frame.image.save(evidence_dir / "l4_2_restock_after.png")
+                sense(win_st, use_ocr=False, collect_candidates=False).frame.image.save(
+                    evidence_dir / "l4_2_restock_after.png"
+                )
 
                 scenarios["2_background_restock_watchdog"] = {
                     "ok": bool(
@@ -532,7 +563,9 @@ def run_l3_l4_real_scenarios(evidence_dir: Path) -> dict[str, Any]:
                 latencies.extend([r_pause.target_ms, r_pay.target_ms])
 
                 win_m = resolve_target_window("APUS Real-World Chrome E2E Portal")
-                sense(win_m, use_ocr=False, collect_candidates=False).frame.image.save(evidence_dir / "l4_4_voice_brake_after.png")
+                sense(win_m, use_ocr=False, collect_candidates=False).frame.image.save(
+                    evidence_dir / "l4_4_voice_brake_after.png"
+                )
 
                 scenarios["4_offline_voice_and_red_payment_brake"] = {
                     "ok": bool(
@@ -556,7 +589,10 @@ def run_l3_l4_real_scenarios(evidence_dir: Path) -> dict[str, Any]:
                     "pay_reflex_ms": round(r_pay.target_ms, 1),
                     "screenshot": str(evidence_dir / "l4_4_voice_brake_after.png"),
                 }
-                print("L4-4:", json.dumps(scenarios["4_offline_voice_and_red_payment_brake"], ensure_ascii=False))
+                print(
+                    "L4-4:",
+                    json.dumps(scenarios["4_offline_voice_and_red_payment_brake"], ensure_ascii=False),
+                )
             finally:
                 _stop_chrome(p_media)
 
@@ -569,7 +605,14 @@ def run_l3_l4_real_scenarios(evidence_dir: Path) -> dict[str, Any]:
             shutil.rmtree(cap_dir, ignore_errors=True)
             try:
                 _activate_app("Finder")
-                c1 = run_catch(client, cfg, window_query="APUS Real-World Chrome E2E Portal", out_dir=cap_dir, once=True, notify=False)
+                c1 = run_catch(
+                    client,
+                    cfg,
+                    window_query="APUS Real-World Chrome E2E Portal",
+                    out_dir=cap_dir,
+                    once=True,
+                    notify=False,
+                )
                 win_deck = resolve_target_window("APUS Real-World Chrome E2E Portal")
                 assert win_deck is not None
                 cands_deck = collect_window_candidates(win_deck)
@@ -577,7 +620,14 @@ def run_l3_l4_real_scenarios(evidence_dir: Path) -> dict[str, Any]:
                 if nxt is not None:
                     press_candidate(nxt, allow_mouse_fallback=False)
                 time.sleep(0.6)
-                c2 = run_catch(client, cfg, window_query="APUS Real-World Chrome E2E Portal", out_dir=cap_dir, once=True, notify=False)
+                c2 = run_catch(
+                    client,
+                    cfg,
+                    window_query="APUS Real-World Chrome E2E Portal",
+                    out_dir=cap_dir,
+                    once=True,
+                    notify=False,
+                )
                 notes_text = c2.notes_path.read_text(encoding="utf-8") if c2.notes_path.is_file() else ""
                 scenarios["5_bilingual_slide_catcher"] = {
                     "ok": bool(len(c1.saved) == 1 and len(c2.saved) == 1 and "APUS-Reflex" in notes_text),
@@ -596,7 +646,11 @@ def run_l3_l4_real_scenarios(evidence_dir: Path) -> dict[str, Any]:
 
     valid_lats = sorted(x for x in latencies if x > 0)
     p50 = round(statistics.median(valid_lats), 1) if valid_lats else 0.0
-    p95 = round(valid_lats[min(len(valid_lats) - 1, int(math.ceil(0.95 * len(valid_lats))) - 1)], 1) if valid_lats else 0.0
+    p95 = (
+        round(valid_lats[min(len(valid_lats) - 1, int(math.ceil(0.95 * len(valid_lats))) - 1)], 1)
+        if valid_lats
+        else 0.0
+    )
     mean_ms = round(statistics.mean(valid_lats), 1) if valid_lats else 0.0
 
     l3 = {
@@ -646,12 +700,26 @@ def main() -> int:
     out_json.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
     print("\n==================== SUMMARY ====================")
-    for k in ("L1_cleanroom_dmg", "L2_app_bundle_and_perception", "L3_live_brain_benchmark", "L4_real_third_party_apps"):
+    for k in (
+        "L1_cleanroom_dmg",
+        "L2_app_bundle_and_perception",
+        "L3_live_brain_benchmark",
+        "L4_real_third_party_apps",
+    ):
         if k in report:
             print(f"  {k}: {'PASS' if report[k].get('ok') else 'FAIL'}")
     print(f"  Full JSON report: {out_json}")
 
-    all_ok = all(report[k].get("ok") for k in ("L1_cleanroom_dmg", "L2_app_bundle_and_perception", "L3_live_brain_benchmark", "L4_real_third_party_apps") if k in report)
+    all_ok = all(
+        report[k].get("ok")
+        for k in (
+            "L1_cleanroom_dmg",
+            "L2_app_bundle_and_perception",
+            "L3_live_brain_benchmark",
+            "L4_real_third_party_apps",
+        )
+        if k in report
+    )
     return 0 if all_ok else 1
 
 

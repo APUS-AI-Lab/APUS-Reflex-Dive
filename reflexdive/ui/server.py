@@ -332,15 +332,11 @@ class UIRuntime:
     def test_engine(self, target: str) -> dict[str, Any]:
         cfg = load_config()
         if target == "mlx":
-            client = MLXReflexClient(
-                mlx_url=cfg.mlx_url, model=cfg.mlx_model, mode=cfg.mlx_mode
-            )
+            client = MLXReflexClient(mlx_url=cfg.mlx_url, model=cfg.mlx_model, mode=cfg.mlx_mode)
         elif target == "ollama":
             ol_base = cfg.ollama_url.rstrip("/")
             ol_v1 = ol_base if ol_base.endswith("/v1") else f"{ol_base}/v1"
-            client = MLXReflexClient(
-                mlx_url=ol_v1, model=cfg.ollama_model, mode="openai_http"
-            )
+            client = MLXReflexClient(mlx_url=ol_v1, model=cfg.ollama_model, mode="openai_http")
         else:
             cfg_copy = load_config()
             cfg_copy.backend = "remote"
@@ -475,7 +471,12 @@ class UIRuntime:
                 condition[:48],
                 ms=res.reflex_ms,
             )
-            return {"ok": True, "triggered": res.triggered, "prob": round(res.trigger_prob, 3), "ms": round(res.reflex_ms, 1)}
+            return {
+                "ok": True,
+                "triggered": res.triggered,
+                "prob": round(res.trigger_prob, 3),
+                "ms": round(res.reflex_ms, 1),
+            }
 
         if action == "voice_toggle":
             if "voice" in self.active_recipes():
@@ -502,7 +503,12 @@ class UIRuntime:
                 f"annoyance={res.annoyance_prob:.2f}",
                 ms=res.reflex_ms,
             )
-            return {"ok": True, "detected": res.detected, "dismissed": res.dismissed, "ms": round(res.reflex_ms, 1)}
+            return {
+                "ok": True,
+                "detected": res.detected,
+                "dismissed": res.dismissed,
+                "ms": round(res.reflex_ms, 1),
+            }
 
         if action == "catch_toggle":
             if "catch" in self.active_recipes():
@@ -556,7 +562,9 @@ class UIRuntime:
             if "bridge" in self.active_recipes():
                 return self.stop_background("bridge")
             port = int(payload.get("port", 8787))
-            return self.start_background("bridge", ["bridge", "--port", str(port)], f"127.0.0.1:{port}/v1/decisions")
+            return self.start_background(
+                "bridge", ["bridge", "--port", str(port)], f"127.0.0.1:{port}/v1/decisions"
+            )
 
         if action == "stop_recipe":
             return self.stop_background(str(payload.get("name") or ""))
@@ -619,29 +627,36 @@ class UIRuntime:
 
         def _worker() -> None:
             try:
-                uv_bin = (
-                    shutil.which("uv")
-                    or next(
-                        (
-                            p
-                            for p in (
-                                str(Path.home() / ".local/bin/uv"),
-                                "/opt/homebrew/bin/uv",
-                                "/usr/local/bin/uv",
-                            )
-                            if Path(p).is_file()
-                        ),
-                        None,
-                    )
+                uv_bin = shutil.which("uv") or next(
+                    (
+                        p
+                        for p in (
+                            str(Path.home() / ".local/bin/uv"),
+                            "/opt/homebrew/bin/uv",
+                            "/usr/local/bin/uv",
+                        )
+                        if Path(p).is_file()
+                    ),
+                    None,
                 )
                 if uv_bin:
-                    cmd = [uv_bin, "pip", "install", "--python", sys.executable, "onnx-asr>=0.10.0", "sounddevice>=0.5.0"]
+                    cmd = [
+                        uv_bin,
+                        "pip",
+                        "install",
+                        "--python",
+                        sys.executable,
+                        "onnx-asr>=0.10.0",
+                        "sounddevice>=0.5.0",
+                    ]
                 else:
                     cmd = [sys.executable, "-m", "pip", "install", "onnx-asr>=0.10.0", "sounddevice>=0.5.0"]
 
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
                 if proc.returncode != 0:
-                    err_tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or ["install failed"]
+                    err_tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or [
+                        "install failed"
+                    ]
                     with self._lock:
                         self._voice_install = {"status": "error", "detail": err_tail[0][:140]}
                     self._log_event("voice", "red", "离线语音安装失败", err_tail[0][:100])
@@ -652,7 +667,10 @@ class UIRuntime:
                 cfg = load_config()
                 if find_local_model_dir(cfg.speech_model) is None:
                     with self._lock:
-                        self._voice_install = {"status": "installing", "detail": f"Downloading {cfg.speech_model}..."}
+                        self._voice_install = {
+                            "status": "installing",
+                            "detail": f"Downloading {cfg.speech_model}...",
+                        }
                     warm = subprocess.run(
                         [sys.executable, "-c", "import onnx_asr; onnx_asr.load_model('whisper-base')"],
                         capture_output=True,
@@ -662,7 +680,10 @@ class UIRuntime:
                     if warm.returncode != 0:
                         # Runtime itself is installed; model can download on first mic press
                         with self._lock:
-                            self._voice_install = {"status": "installed", "detail": "Runtime ready (model downloads on first use)"}
+                            self._voice_install = {
+                                "status": "installed",
+                                "detail": "Runtime ready (model downloads on first use)",
+                            }
                         self._log_event("voice", "green", "离线语音运行库已就绪", "首次使用自动缓存模型")
                         return
 

@@ -86,9 +86,7 @@ def _install_cli_symlink() -> str:
     target = local_bin / "rdive"
     rdive_bin = Path(sys.executable).resolve().parent / "rdive"
     if not rdive_bin.is_file():
-        wrapper = (
-            f"#!/usr/bin/env bash\nexec {sys.executable!r} -m reflexdive \"$@\"\n"
-        )
+        wrapper = f'#!/usr/bin/env bash\nexec {sys.executable!r} -m reflexdive "$@"\n'
         target.write_text(wrapper, encoding="utf-8")
         target.chmod(0o755)
         return str(target)
@@ -175,16 +173,22 @@ def run_menubar_app() -> int:
                 self.auto_item.setState_(1 if cfg.backend == "auto" else 0)
             if self.voice_item is not None:
                 running = "voice" in procs and procs["voice"].poll() is None
-                self.voice_item.setTitle_("Stop Voice Copilot" if running else "Start Voice Copilot (Hands-Free)")
+                self.voice_item.setTitle_(
+                    "Stop Voice Copilot" if running else "Start Voice Copilot (Hands-Free)"
+                )
             if self.sweep_item is not None:
                 running = "sweep" in procs and procs["sweep"].poll() is None
                 self.sweep_item.setTitle_("Stop Pop-up Sweeper" if running else "Start Pop-up Sweeper")
             if self.catch_item is not None:
                 running = "catch" in procs and procs["catch"].poll() is None
-                self.catch_item.setTitle_("Stop Slide Catcher" if running else "Start Slide Catcher (~/Desktop/ReflexDive)")
+                self.catch_item.setTitle_(
+                    "Stop Slide Catcher" if running else "Start Slide Catcher (~/Desktop/ReflexDive)"
+                )
             if self.bridge_item is not None:
                 running = "bridge" in procs and procs["bridge"].poll() is None
-                self.bridge_item.setTitle_("Stop /v1/decisions Bridge (:8787)" if running else "Start /v1/decisions Bridge (:8787)")
+                self.bridge_item.setTitle_(
+                    "Stop /v1/decisions Bridge (:8787)" if running else "Start /v1/decisions Bridge (:8787)"
+                )
 
         @objc.IBAction
         def useRemote_(self, _sender: Any) -> None:
@@ -405,9 +409,7 @@ def run_menubar_app() -> int:
     menu = AppKit.NSMenu.alloc().init()
 
     def add_item(title: str, action: str | None = None) -> Any:
-        item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-            title, action or "", ""
-        )
+        item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action or "", "")
         if action:
             item.setTarget_(delegate)
         menu.addItem_(item)

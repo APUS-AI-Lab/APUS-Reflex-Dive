@@ -211,9 +211,7 @@ def systemone_to_decisions(
         name = item["name"]
         qtype = item["type"]
         if item.get("skipped") and qtype == "bbox":
-            answers.append(
-                {"type": "bbox", "name": name, "bbox": None, "point": None, "confidence": 0.0}
-            )
+            answers.append({"type": "bbox", "name": name, "bbox": None, "point": None, "confidence": 0.0})
             continue
         row = raw_answers.get(qid)
         if not isinstance(row, dict):
@@ -323,7 +321,9 @@ def serve_bridge(
             if path in ("/health", "/v1/health"):
                 ok, models, ms = client.health()
                 if ok:
-                    self._send(200, {"status": "ok", "model": client.model, "models": models, "ms": round(ms, 1)})
+                    self._send(
+                        200, {"status": "ok", "model": client.model, "models": models, "ms": round(ms, 1)}
+                    )
                 else:
                     self._send(502, {"status": "unreachable"})
             elif path == "/v1/models":
@@ -373,7 +373,9 @@ def serve_bridge(
                     self._send(404, {"error": {"message": "Not found"}})
                     return
                 if not quiet:
-                    print(f"[rdive bridge] {path} 200 ({(time.perf_counter()-t0)*1000:.1f} ms)", flush=True)
+                    print(
+                        f"[rdive bridge] {path} 200 ({(time.perf_counter() - t0) * 1000:.1f} ms)", flush=True
+                    )
             except BridgeError as exc:
                 self._send(exc.status, {"error": {"message": str(exc)}})
             except (KeyError, ReflexError) as exc:

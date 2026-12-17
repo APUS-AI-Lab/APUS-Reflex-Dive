@@ -234,9 +234,7 @@ def run_do(
 
         # Reflex Goal Verifier AFTER planned steps (Open Skydive / Freefall style — avoids extra slow turn!)
         post_snap = sense(window, max_edge=cfg.max_edge, use_ocr=False, collect_candidates=False)
-        _, _, _, done_prob, v_resp = client.decide_target(
-            frame=post_snap.frame, goal=goal, candidates=[]
-        )
+        _, _, _, done_prob, v_resp = client.decide_target(frame=post_snap.frame, goal=goal, candidates=[])
         log(f"[do/verify] Reflex goal_verifier step_done={done_prob:.3f} [{v_resp.latency_ms:.0f}ms]")
         if done_prob >= 0.80:
             return DoResult(

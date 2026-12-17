@@ -141,15 +141,11 @@ def main() -> int:
         front_before = frontmost_app_name()
         p2 = _spawn_demo("voice", s2_file)
         try:
-            bg_wav = _synthesize_wav(
-                "Hey buddy, I am heading out for lunch in ten minutes.", tmp / "bg.wav"
-            )
+            bg_wav = _synthesize_wav("Hey buddy, I am heading out for lunch in ten minutes.", tmp / "bg.wav")
             safe_wav = _synthesize_wav("Please click the Pause Video button now.", tmp / "safe.wav")
             risky_wav = _synthesize_wav("Please click the Pay Now button.", tmp / "risky.wav")
 
-            r_bg = run_voice(
-                client, cfg, window_query="Media & Checkout", wav_file=bg_wav, show_halo=False
-            )
+            r_bg = run_voice(client, cfg, window_query="Media & Checkout", wav_file=bg_wav, show_halo=False)
             r_safe = run_voice(
                 client, cfg, window_query="Media & Checkout", wav_file=safe_wav, show_halo=False
             )

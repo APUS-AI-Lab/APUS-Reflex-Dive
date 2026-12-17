@@ -27,9 +27,7 @@ def candidate_model_dirs(model_folder: str = "whisper-small-quantized") -> list[
         dirs.append(Path(env_dir).expanduser() / model_folder)
     dirs.append(Path.home() / ".reflexdive" / "models" / model_folder)
     if sys.platform == "darwin":
-        dirs.append(
-            Path.home() / "Library" / "Application Support" / "Freefall" / "models" / model_folder
-        )
+        dirs.append(Path.home() / "Library" / "Application Support" / "Freefall" / "models" / model_folder)
     return dirs
 
 
@@ -59,9 +57,7 @@ class LocalWhisperSTT:
             import onnx_asr
             import onnxruntime as ort
         except ImportError as exc:
-            raise SpeechError(
-                "Local voice extras not installed. Run: uv sync --extra voice"
-            ) from exc
+            raise SpeechError("Local voice extras not installed. Run: uv sync --extra voice") from exc
 
         model_dir = find_local_model_dir(self.model_folder)
         if model_dir is None:

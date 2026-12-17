@@ -65,13 +65,9 @@ def build_icns(output_icns: Path) -> Path:
         iconset.mkdir()
         master = draw_icon(1024)
         for pt in (16, 32, 128, 256, 512):
-            master.resize((pt, pt), Image.Resampling.LANCZOS).save(
-                iconset / f"icon_{pt}x{pt}.png"
-            )
+            master.resize((pt, pt), Image.Resampling.LANCZOS).save(iconset / f"icon_{pt}x{pt}.png")
             px2 = pt * 2
-            master.resize((px2, px2), Image.Resampling.LANCZOS).save(
-                iconset / f"icon_{pt}x{pt}@2x.png"
-            )
+            master.resize((px2, px2), Image.Resampling.LANCZOS).save(iconset / f"icon_{pt}x{pt}@2x.png")
         subprocess.run(
             ["/usr/bin/iconutil", "-c", "icns", str(iconset), "-o", str(output_icns)],
             check=True,

@@ -162,21 +162,15 @@ def _run_overlay_app(
             wave = (t * 0.85) % 1.0
             w_pad = 3.0 + 13.0 * wave
             w_alpha = (1.0 - wave) * 0.42 * alpha
-            wave_rect = Foundation.NSMakeRect(
-                bx - w_pad, by - w_pad, bw + w_pad * 2, bh + w_pad * 2
-            )
-            wave_path = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                wave_rect, 11.0, 11.0
-            )
+            wave_rect = Foundation.NSMakeRect(bx - w_pad, by - w_pad, bw + w_pad * 2, bh + w_pad * 2)
+            wave_path = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(wave_rect, 11.0, 11.0)
             wave_path.setLineWidth_(1.8)
             AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(r, g, b, w_alpha).setStroke()
             wave_path.stroke()
 
             # Subtle translucent fill tint + crisp inner frame
             inner = Foundation.NSMakeRect(bx - 2.0, by - 2.0, bw + 4.0, bh + 4.0)
-            frame_path = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                inner, 8.0, 8.0
-            )
+            frame_path = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(inner, 8.0, 8.0)
             AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(r, g, b, 0.09 * alpha).setFill()
             frame_path.fill()
             frame_path.setLineWidth_(1.2)
@@ -214,17 +208,13 @@ def _run_overlay_app(
                     max(124.0, len(self.badge_text) * 7.6 + 38.0),
                 )
                 pill_rect = Foundation.NSMakeRect(x1, pill_y, pill_w, 26.0)
-                pill = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                    pill_rect, 13.0, 13.0
-                )
+                pill = AppKit.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(pill_rect, 13.0, 13.0)
                 AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(
                     0.043, 0.055, 0.078, 0.94 * alpha
                 ).setFill()
                 pill.fill()
                 pill.setLineWidth_(1.1)
-                AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(
-                    r, g, b, 0.65 * alpha
-                ).setStroke()
+                AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(r, g, b, 0.65 * alpha).setStroke()
                 pill.stroke()
 
                 # Glowing status dot inside pill
@@ -232,9 +222,7 @@ def _run_overlay_app(
                 dot = AppKit.NSBezierPath.bezierPathWithOvalInRect_(
                     Foundation.NSMakeRect(x1 + 10.0, pill_y + 9.5, 7.0, 7.0)
                 )
-                AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(
-                    r, g, b, dot_pulse * alpha
-                ).setFill()
+                AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(r, g, b, dot_pulse * alpha).setFill()
                 dot.fill()
 
                 attrs = {
@@ -244,9 +232,7 @@ def _run_overlay_app(
                     ),
                 }
                 ns_str = Foundation.NSString.stringWithString_(self.badge_text)
-                ns_str.drawAtPoint_withAttributes_(
-                    Foundation.NSMakePoint(x1 + 22.0, pill_y + 5.5), attrs
-                )
+                ns_str.drawAtPoint_withAttributes_(Foundation.NSMakePoint(x1 + 22.0, pill_y + 5.5), attrs)
 
     frame = Foundation.NSMakeRect(cocoa_x, cocoa_y, win_w, win_h)
     window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -261,8 +247,7 @@ def _run_overlay_app(
     window.setIgnoresMouseEvents_(True)
     window.setLevel_(AppKit.NSScreenSaverWindowLevel)
     window.setCollectionBehavior_(
-        AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
-        | AppKit.NSWindowCollectionBehaviorStationary
+        AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces | AppKit.NSWindowCollectionBehaviorStationary
     )
 
     view = ReticleView.alloc().initWithFrame_(Foundation.NSMakeRect(0, 0, win_w, win_h))

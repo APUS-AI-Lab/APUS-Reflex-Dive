@@ -118,10 +118,9 @@ def detect_apple_silicon_profile() -> AppleSiliconProfile:
     mem_gb = 0
     if sys.platform == "darwin":
         try:
-            chip = (
-                subprocess.check_output(["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], text=True)
-                .strip()
-            )
+            chip = subprocess.check_output(
+                ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], text=True
+            ).strip()
         except Exception:
             pass
         try:
@@ -359,9 +358,7 @@ class MLXReflexClient(ReflexClient):
         try:
             data, ms = self._http_request("GET", "/models")
             models = [
-                str(m.get("id"))
-                for m in (data.get("data") or [])
-                if isinstance(m, dict) and m.get("id")
+                str(m.get("id")) for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")
             ]
             return True, models, ms
         except ReflexError:
@@ -380,9 +377,7 @@ class MLXReflexClient(ReflexClient):
             return True, [f"mlx-inprocess:{self.model}"], 1.0
         return False, [], 0.0
 
-    def _ask_openai_http(
-        self, prompt: str, images: list[str] | None
-    ) -> tuple[str, float, dict[str, Any]]:
+    def _ask_openai_http(self, prompt: str, images: list[str] | None) -> tuple[str, float, dict[str, Any]]:
         content: list[dict[str, Any]] = []
         for url in images or []:
             content.append({"type": "image_url", "image_url": {"url": url}})
@@ -402,9 +397,7 @@ class MLXReflexClient(ReflexClient):
         usage = reply.get("usage") if isinstance(reply.get("usage"), dict) else {}
         return text, ms, usage
 
-    def _ask_inprocess(
-        self, prompt: str, images: list[str] | None
-    ) -> tuple[str, float, dict[str, Any]]:
+    def _ask_inprocess(self, prompt: str, images: list[str] | None) -> tuple[str, float, dict[str, Any]]:
         try:
             from mlx_vlm import generate, load
             from mlx_vlm.prompt_utils import apply_chat_template
@@ -433,9 +426,7 @@ class MLXReflexClient(ReflexClient):
                         with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
                             pil.save(tf.name, format="JPEG", quality=80)
                             tmp_paths.append(tf.name)
-                formatted = apply_chat_template(
-                    processor, mcfg, prompt, num_images=len(tmp_paths)
-                )
+                formatted = apply_chat_template(processor, mcfg, prompt, num_images=len(tmp_paths))
                 result = generate(
                     model,
                     processor,

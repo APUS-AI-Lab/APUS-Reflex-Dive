@@ -179,9 +179,7 @@ class StateEventBus:
             )
             self.brake.engage(reason)
             self.emit_state(
-                ReflexState.PRIVACY_LOCKED
-                if kind == CompanionInput.PRIVACY_KILL_ON
-                else ReflexState.E_STOP,
+                ReflexState.PRIVACY_LOCKED if kind == CompanionInput.PRIVACY_KILL_ON else ReflexState.E_STOP,
                 summary=reason,
             )
         elif kind in (CompanionInput.E_STOP_RELEASE, CompanionInput.PRIVACY_KILL_OFF):

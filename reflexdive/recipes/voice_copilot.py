@@ -69,8 +69,7 @@ def handle_utterance(
     )
 
     is_addressed = intent != "ignore" and (
-        addressed >= addressed_threshold
-        or (addressed >= 0.35 and intent_conf >= 0.90 and complete >= 0.85)
+        addressed >= addressed_threshold or (addressed >= 0.35 and intent_conf >= 0.90 and complete >= 0.85)
     )
     if not is_addressed:
         log("[voice] Filtered as background/non-assistant speech — screen untouched.")
@@ -154,7 +153,11 @@ def handle_utterance(
     )
     if show_halo:
         color = "green" if acted else ("amber" if verdict.level == "yellow" else "red")
-        badge = f"Clicked: {cand.label or cand.cid}" if acted else f"BRAKE ({verdict.level}): {cand.label or cand.cid}"
+        badge = (
+            f"Clicked: {cand.label or cand.cid}"
+            if acted
+            else f"BRAKE ({verdict.level}): {cand.label or cand.cid}"
+        )
         show_point_overlay(cand.global_rect, label=badge, seconds=2.5 if acted else 4.0, color=color)
 
     if not verdict.allowed:

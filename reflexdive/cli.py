@@ -192,9 +192,7 @@ def _cmd_mlx(cfg: Config, args: argparse.Namespace) -> int:
         print(f"mlx-vlm installed : {prof.mlx_vlm_installed}")
         print(f"Recommended Model : {prof.recommended_model}")
         print(f"Configured MLX URL: {cfg.mlx_url} (mode={cfg.mlx_mode}, model={cfg.mlx_model})")
-        mlx_client = MLXReflexClient(
-            mlx_url=cfg.mlx_url, model=cfg.mlx_model, mode=cfg.mlx_mode
-        )
+        mlx_client = MLXReflexClient(mlx_url=cfg.mlx_url, model=cfg.mlx_model, mode=cfg.mlx_mode)
         ok, models, ms = mlx_client.health()
         print(f"MLX Backend Ready : {'YES (' + f'{ms:.0f}ms, {models})' if ok else 'NO'}")
         if not ok:
@@ -263,7 +261,9 @@ def build_parser() -> argparse.ArgumentParser:
     cfg_sub.add_parser("show", help="Print current configuration")
     p_use = cfg_sub.add_parser("use", help="Switch active inference backend")
     p_use.add_argument("target_backend", choices=["remote", "mlx", "ollama", "auto"])
-    p_set = cfg_sub.add_parser("set", help="Update remote/MLX/Ollama/planner settings in ~/.reflexdive/config.toml")
+    p_set = cfg_sub.add_parser(
+        "set", help="Update remote/MLX/Ollama/planner settings in ~/.reflexdive/config.toml"
+    )
     p_set.add_argument("--remote-url", help="Remote decision endpoint base URL")
     p_set.add_argument("--remote-model", help="Remote decision model ID")
     p_set.add_argument(
@@ -275,9 +275,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_set.add_argument("--mlx-url", dest="set_mlx_url", help="Local MLX HTTP endpoint URL")
     p_set.add_argument("--mlx-model", dest="set_mlx_model", help="Local MLX model ID")
     p_set.add_argument("--mlx-mode", dest="set_mlx_mode", choices=["auto", "openai_http", "inprocess"])
-    p_set.add_argument("--ollama-url", dest="set_ollama_url", help="Local Ollama URL (default http://127.0.0.1:11434)")
+    p_set.add_argument(
+        "--ollama-url", dest="set_ollama_url", help="Local Ollama URL (default http://127.0.0.1:11434)"
+    )
     p_set.add_argument("--ollama-model", dest="set_ollama_model", help="Local Ollama vision model ID")
-    p_set.add_argument("--planner", choices=["auto", "claude", "codex", "gemini", "ollama", "mlx", "openai", "none"])
+    p_set.add_argument(
+        "--planner", choices=["auto", "claude", "codex", "gemini", "ollama", "mlx", "openai", "none"]
+    )
     p_set.add_argument("--planner-url", help="OpenAI-compatible Slow-Brain VLM URL")
     p_set.add_argument("--planner-model", help="Slow-Brain VLM model ID")
     p_set.add_argument("--planner-key", help="Slow-Brain VLM API key")
@@ -348,7 +352,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_do.add_argument("goal", help="Natural language UI goal")
     p_do.add_argument("-w", "--window", help="Target window name, title substring, or numeric ID")
     p_do.add_argument("--max-turns", type=int, default=4, help="Max planner turns for multi-step goals")
-    p_do.add_argument("--force-planner", action="store_true", help="Skip fast-path and use Dual-Brain Planner")
+    p_do.add_argument(
+        "--force-planner", action="store_true", help="Skip fast-path and use Dual-Brain Planner"
+    )
     p_do.add_argument("--no-halo", action="store_true", help="Disable floating overlay halo")
     p_do.add_argument("--dry-run", action="store_true", help="Plan and safety-check without executing")
     p_do.add_argument("--allow-mouse", action="store_true", help="Allow Quartz click fallback")
@@ -579,7 +585,9 @@ def main(argv: list[str] | None = None) -> int:
                 allow_mouse=True if args.allow_mouse else None,
                 force_planner=args.force_planner,
             )
-            print(f"[do] completed={res.completed} slow_planner={res.used_slow_planner} ({res.total_ms:.0f}ms) — {res.notes}")
+            print(
+                f"[do] completed={res.completed} slow_planner={res.used_slow_planner} ({res.total_ms:.0f}ms) — {res.notes}"
+            )
             return 0 if res.completed else 1
 
         if args.command == "bridge":

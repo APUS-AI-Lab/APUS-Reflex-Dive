@@ -80,10 +80,7 @@ class Candidate:
     def prompt_line(self) -> str:
         clean = " ".join(self.label.split())[:80] or "(unlabeled)"
         sec = " [SECURE/PASSWORD]" if self.is_secure else ""
-        return (
-            f"[{self.index}] ({self.role}, {self.source}{sec}) "
-            f"{clean!r} @({self.norm_x},{self.norm_y})"
-        )
+        return f"[{self.index}] ({self.role}, {self.source}{sec}) {clean!r} @({self.norm_x},{self.norm_y})"
 
 
 @dataclass

@@ -282,7 +282,15 @@ def recipe_to_cli_args(
     win = (window_override if window_override is not None else recipe.window).strip()
 
     if recipe.kind == "watch":
-        args = ["watch", "--until", recipe.until, "--interval", str(recipe.interval), "--threshold", str(recipe.threshold)]
+        args = [
+            "watch",
+            "--until",
+            recipe.until,
+            "--interval",
+            str(recipe.interval),
+            "--threshold",
+            str(recipe.threshold),
+        ]
         if recipe.then:
             args += ["--then", recipe.then]
         if recipe.speak:

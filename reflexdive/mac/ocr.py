@@ -50,9 +50,7 @@ def extract_ocr_candidates(
     request.setRecognitionLanguages_(["zh-Hans", "zh-Hant", "en-US"])
     request.setUsesLanguageCorrection_(True)
     request.setRecognitionLevel_(
-        Vision.VNRequestTextRecognitionLevelAccurate
-        if accurate
-        else Vision.VNRequestTextRecognitionLevelFast
+        Vision.VNRequestTextRecognitionLevelAccurate if accurate else Vision.VNRequestTextRecognitionLevelFast
     )
 
     handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cgimg, None)

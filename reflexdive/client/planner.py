@@ -70,9 +70,7 @@ def _probe_ollama(base_url: str = DEFAULT_OLLAMA_URL, timeout: float = 0.7) -> t
             return False, []
         parsed = json.loads(data)
         models = [
-            str(m.get("name"))
-            for m in (parsed.get("models") or [])
-            if isinstance(m, dict) and m.get("name")
+            str(m.get("name")) for m in (parsed.get("models") or []) if isinstance(m, dict) and m.get("name")
         ]
         return True, models
     except Exception:
@@ -91,9 +89,7 @@ def _probe_http_models(base_url: str, timeout: float = 0.7) -> tuple[bool, list[
     target = f"{prefix}/models" if not prefix.endswith("/models") else prefix
     conn: http.client.HTTPConnection
     if parts.scheme == "https":
-        conn = http.client.HTTPSConnection(
-            host, port, timeout=timeout, context=ssl.create_default_context()
-        )
+        conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl.create_default_context())
     else:
         conn = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
@@ -103,11 +99,7 @@ def _probe_http_models(base_url: str, timeout: float = 0.7) -> tuple[bool, list[
         if resp.status >= 400:
             return False, []
         parsed = json.loads(data) if data else {}
-        models = [
-            str(m.get("id"))
-            for m in (parsed.get("data") or [])
-            if isinstance(m, dict) and m.get("id")
-        ]
+        models = [str(m.get("id")) for m in (parsed.get("data") or []) if isinstance(m, dict) and m.get("id")]
         return True, models
     except Exception:
         return False, []
@@ -304,9 +296,7 @@ class SlowBrainPlanner:
         cands = self.candidate_providers()
         return cands[0] if cands else "none"
 
-    def _run_provider(
-        self, provider: str, prompt: str, frame: CapturedFrame
-    ) -> str:
+    def _run_provider(self, provider: str, prompt: str, frame: CapturedFrame) -> str:
         if provider in ("openai", "mlx", "ollama"):
             if provider == "openai":
                 url = self.cfg.planner_url
@@ -407,9 +397,7 @@ class SlowBrainPlanner:
 
         conn: http.client.HTTPConnection
         if parts.scheme == "https":
-            conn = http.client.HTTPSConnection(
-                host, port, timeout=45.0, context=ssl.create_default_context()
-            )
+            conn = http.client.HTTPSConnection(host, port, timeout=45.0, context=ssl.create_default_context())
         else:
             conn = http.client.HTTPConnection(host, port, timeout=45.0)
         try:

@@ -150,9 +150,7 @@ def execute_safe_click(
     # 2. App-level privacy & anti-detection policy gate (e.g., WeChat READ_ONLY)
     if window is not None:
         rules = privacy_rules if privacy_rules is not None else cfg.privacy_policies
-        pdec = evaluate_app_policy(
-            window, rules, include_defaults=cfg.include_default_privacy_guards
-        )
+        pdec = evaluate_app_policy(window, rules, include_defaults=cfg.include_default_privacy_guards)
         if not pdec.act_allowed:
             verdict = SafetyVerdict(
                 level="red",
@@ -228,7 +226,9 @@ def make_client(cfg: Config) -> ReflexClient:
     if cfg.backend == "mlx":
         return local_mlx
 
-    ollama_base = (getattr(cfg, "ollama_url", "http://127.0.0.1:11434") or "http://127.0.0.1:11434").rstrip("/")
+    ollama_base = (getattr(cfg, "ollama_url", "http://127.0.0.1:11434") or "http://127.0.0.1:11434").rstrip(
+        "/"
+    )
     ollama_v1 = ollama_base if ollama_base.endswith("/v1") else f"{ollama_base}/v1"
     local_ollama = MLXReflexClient(
         mlx_url=ollama_v1,

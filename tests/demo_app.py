@@ -47,16 +47,12 @@ def run_demo_app(scene: str, state_file: Path, delay_change_sec: float = 0.0) ->
 
     win = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
         Foundation.NSMakeRect(120.0, 260.0, 760.0, 480.0),
-        AppKit.NSWindowStyleMaskTitled
-        | AppKit.NSWindowStyleMaskClosable
-        | AppKit.NSWindowStyleMaskResizable,
+        AppKit.NSWindowStyleMaskTitled | AppKit.NSWindowStyleMaskClosable | AppKit.NSWindowStyleMaskResizable,
         AppKit.NSBackingStoreBuffered,
         False,
     )
     win.setTitle_(title)
-    win.setBackgroundColor_(
-        AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(0.97, 0.98, 1.0, 1.0)
-    )
+    win.setBackgroundColor_(AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(0.97, 0.98, 1.0, 1.0))
     content = win.contentView()
 
     def add_label(
@@ -85,9 +81,7 @@ def run_demo_app(scene: str, state_file: Path, delay_change_sec: float = 0.0) ->
             AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(color[0], color[1], color[2], 1.0)
         )
         lbl.setFont_(
-            AppKit.NSFont.boldSystemFontOfSize_(size)
-            if bold
-            else AppKit.NSFont.systemFontOfSize_(size)
+            AppKit.NSFont.boldSystemFontOfSize_(size) if bold else AppKit.NSFont.systemFontOfSize_(size)
         )
         content.addSubview_(lbl)
         return lbl
@@ -129,9 +123,7 @@ def run_demo_app(scene: str, state_file: Path, delay_change_sec: float = 0.0) ->
                 state["slide_index"] = 2
                 state["status"] = "Slide 2"
                 if "slide_header" in widgets:
-                    widgets["slide_header"].setStringValue_(
-                        "SLIDE 2: Benchmark Results & Deployment Summary"
-                    )
+                    widgets["slide_header"].setStringValue_("SLIDE 2: Benchmark Results & Deployment Summary")
                 if "slide_body" in widgets:
                     widgets["slide_body"].setStringValue_(
                         "• Local APUS-Reflex2.1 GPU inference: 180 ms median\n"
@@ -150,9 +142,7 @@ def run_demo_app(scene: str, state_file: Path, delay_change_sec: float = 0.0) ->
         def onWatchReady_(self, _timer: Any) -> None:
             state["status"] = "BUILD PASSED"
             if "status_lbl" in widgets:
-                widgets["status_lbl"].setStringValue_(
-                    "BUILD PASSED (100% Green) — Deployment Ready!"
-                )
+                widgets["status_lbl"].setStringValue_("BUILD PASSED (100% Green) — Deployment Ready!")
                 widgets["status_lbl"].setTextColor_(
                     AppKit.NSColor.colorWithCalibratedRed_green_blue_alpha_(0.05, 0.55, 0.22, 1.0)
                 )
@@ -258,7 +248,14 @@ def run_demo_app(scene: str, state_file: Path, delay_change_sec: float = 0.0) ->
 
     elif scene == "catch":
         widgets["slide_badge"] = add_label(
-            40, 420, 680, 28, "KEYNOTE ARCHITECTURE — PAGE 1 / 2", size=14, bold=True, color=(0.08, 0.45, 0.85)
+            40,
+            420,
+            680,
+            28,
+            "KEYNOTE ARCHITECTURE — PAGE 1 / 2",
+            size=14,
+            bold=True,
+            color=(0.08, 0.45, 0.85),
         )
         widgets["slide_header"] = add_label(
             40, 365, 680, 42, "SLIDE 1: APUS-Reflex-Dive — Reflex-First Architecture", size=22, bold=True

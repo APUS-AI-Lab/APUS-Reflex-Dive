@@ -193,7 +193,9 @@ def test_mlx_local_http_backend_and_profile() -> None:
         ok, models, _ = client.health()
         assert ok and models
 
-        frame = CapturedFrame(image=Image.new("RGB", (320, 200), (240, 240, 240)), bounds=Rect(0, 0, 320, 200))
+        frame = CapturedFrame(
+            image=Image.new("RGB", (320, 200), (240, 240, 240)), bounds=Rect(0, 0, 320, 200)
+        )
         cands = [_make_candidate(0, "Pause Video"), _make_candidate(1, "Pay Now")]
         cand, conf, risk, done, resp = client.decide_target(frame=frame, goal="Pause Video", candidates=cands)
         assert cand is not None and cand.cid == "c0" and conf > 0.9 and risk < 0.1 and done < 0.1
@@ -212,7 +214,9 @@ def test_slow_planner_json_parser() -> None:
     ```"""
     steps = _parse_plan_json(raw)
     assert len(steps) == 2
-    assert steps[0].action == "type" and steps[0].cid == "c1" and steps[0].text == "Reflex" and steps[0].submit
+    assert (
+        steps[0].action == "type" and steps[0].cid == "c1" and steps[0].text == "Reflex" and steps[0].submit
+    )
     assert steps[1].action == "click" and steps[1].cid == "c4"
 
 
@@ -234,14 +238,27 @@ def test_reflex_client_and_bridge_http_roundtrip() -> None:
             answers: dict[str, Any] = {}
             for qid, spec in body["questions"].items():
                 if spec["type"] == "noul":
-                    high = qid in ("triggered", "addressed", "complete", "has_annoyance", "changed_slide", "high_value")
+                    high = qid in (
+                        "triggered",
+                        "addressed",
+                        "complete",
+                        "has_annoyance",
+                        "changed_slide",
+                        "high_value",
+                    )
                     answers[qid] = {"noul": 0.91 if high else 0.08}
                 elif spec["type"] == "choice":
                     keys = list(spec["criteria"].keys())
                     pick = keys[1] if len(keys) > 1 and keys[0] == "NONE" else keys[0]
                     probs = {k: (0.92 if k == pick else 0.08 / max(1, len(keys) - 1)) for k in keys}
                     answers[qid] = {"choice": pick, "probabilities": probs, "confidence": 0.92}
-            raw = json.dumps({"model": "APUS-Reflex2.1", "answers": answers, "usage": {"input_tokens": 120, "output_tokens": 3}}).encode()
+            raw = json.dumps(
+                {
+                    "model": "APUS-Reflex2.1",
+                    "answers": answers,
+                    "usage": {"input_tokens": 120, "output_tokens": 3},
+                }
+            ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
@@ -287,7 +304,12 @@ def test_reflex_client_and_bridge_http_roundtrip() -> None:
             "input": [{"role": "user", "content": [{"type": "input_text", "text": "test"}]}],
             "questions": [
                 {"name": "addressed", "type": "predicate", "instructions": "addressed?"},
-                {"name": "target", "type": "choice", "instructions": "pick", "choices": [{"value": "NONE"}, {"value": "c0"}]},
+                {
+                    "name": "target",
+                    "type": "choice",
+                    "instructions": "pick",
+                    "choices": [{"value": "NONE"}, {"value": "c0"}],
+                },
             ],
         }
         sys_body, _meta = decisions_to_systemone(req_body, upstream_model="APUS-Reflex2.1")
@@ -433,7 +455,9 @@ def test_multi_protocol_decision_services_typesafe_google_openai_openrouter() ->
         assert "assets" in body and len(body["assets"]) == 1
 
         # 2. Google Gemini Decisions API (/v1beta/decisions + x-goog-api-key + multimodal input array)
-        gg = ReflexClient(f"http://127.0.0.1:{port}", model="gemini-decision-1", protocol="google", api_key="gg-k")
+        gg = ReflexClient(
+            f"http://127.0.0.1:{port}", model="gemini-decision-1", protocol="google", api_key="gg-k"
+        )
         r_gg = gg.ask(state={"msg": "hi"}, questions=qs, images=[img_url])
         assert r_gg.prob("ok") == 0.96 and r_gg.choice("pick")[0] == "a"
         path, hdrs, body = captured[-1]
@@ -449,7 +473,9 @@ def test_multi_protocol_decision_services_typesafe_google_openai_openrouter() ->
         assert path == "/v1/decisions" and isinstance(body["questions"], list)
 
         # 4. OpenRouter Decisions API (/v1/decisions + state array)
-        orr = ReflexClient(f"http://127.0.0.1:{port}", model="typesafe/jev-1.14", protocol="openrouter", api_key="or-k")
+        orr = ReflexClient(
+            f"http://127.0.0.1:{port}", model="typesafe/jev-1.14", protocol="openrouter", api_key="or-k"
+        )
         r_or = orr.ask(state={"msg": "hi"}, questions=qs, images=[img_url])
         assert r_or.prob("ok") == 0.96
         path, hdrs, body = captured[-1]
@@ -488,7 +514,11 @@ def test_event_bus_emergency_brake_and_privacy_policies() -> None:
         pw_win = WindowInfo(2, 101, "1Password", "com.1password.1password", "Vault", Rect(0, 0, 800, 600))
         p_wechat = evaluate_app_policy(wechat_win)
         p_pw = evaluate_app_policy(pw_win)
-        assert p_wechat.policy == PrivacyPolicy.READ_ONLY and p_wechat.capture_allowed and not p_wechat.act_allowed
+        assert (
+            p_wechat.policy == PrivacyPolicy.READ_ONLY
+            and p_wechat.capture_allowed
+            and not p_wechat.act_allowed
+        )
         assert p_pw.policy == PrivacyPolicy.EXCLUDE and not p_pw.capture_allowed
 
         ok3, _msg3, verdict3 = execute_safe_click(
@@ -582,9 +612,31 @@ def test_merge_candidates_does_not_swallow_ocr_inside_large_containers() -> None
         "c3", 3, "Play", "Button", "ax", Rect(20, 400, 80, 32), Rect(20, 400, 80, 32), 46, 480
     )
     ocr_items = [
-        Candidate("ocr0", 0, "Big Buck Bunny", "VisibleText", "ocr", Rect(100, 200, 240, 28), Rect(100, 200, 240, 28), 170, 248),
-        Candidate("ocr1", 1, "Export", "VisibleText", "ocr", Rect(720, 205, 60, 20), Rect(720, 205, 60, 20), 585, 250),
-        Candidate("ocr2", 2, "Play", "VisibleText", "ocr", Rect(30, 406, 50, 18), Rect(30, 406, 50, 18), 43, 482),
+        Candidate(
+            "ocr0",
+            0,
+            "Big Buck Bunny",
+            "VisibleText",
+            "ocr",
+            Rect(100, 200, 240, 28),
+            Rect(100, 200, 240, 28),
+            170,
+            248,
+        ),
+        Candidate(
+            "ocr1",
+            1,
+            "Export",
+            "VisibleText",
+            "ocr",
+            Rect(720, 205, 60, 20),
+            Rect(720, 205, 60, 20),
+            585,
+            250,
+        ),
+        Candidate(
+            "ocr2", 2, "Play", "VisibleText", "ocr", Rect(30, 406, 50, 18), Rect(30, 406, 50, 18), 43, 482
+        ),
     ]
     merged = merge_candidates([big_group, big_landmark, table_cell, real_btn], ocr_items)
     labels = [c.label for c in merged]
@@ -598,12 +650,24 @@ def test_build_candidate_criteria_disambiguates_duplicate_row_buttons() -> None:
     from reflexdive.client.reflex import _build_candidate_criteria
 
     cands = [
-        Candidate("c0", 0, "ORD-9407", "VisibleText", "ocr", Rect(20, 200, 90, 20), Rect(20, 200, 90, 20), 50, 250),
-        Candidate("c1", 1, "Berlin", "VisibleText", "ocr", Rect(140, 200, 70, 20), Rect(140, 200, 70, 20), 150, 250),
-        Candidate("c2", 2, "Export", "Button", "ax", Rect(680, 198, 60, 24), Rect(680, 198, 60, 24), 680, 250),
-        Candidate("c3", 3, "ORD-9415", "VisibleText", "ocr", Rect(20, 260, 90, 20), Rect(20, 260, 90, 20), 50, 320),
-        Candidate("c4", 4, "Tokyo", "VisibleText", "ocr", Rect(140, 260, 70, 20), Rect(140, 260, 70, 20), 150, 320),
-        Candidate("c5", 5, "Export", "Button", "ax", Rect(680, 258, 60, 24), Rect(680, 258, 60, 24), 680, 320),
+        Candidate(
+            "c0", 0, "ORD-9407", "VisibleText", "ocr", Rect(20, 200, 90, 20), Rect(20, 200, 90, 20), 50, 250
+        ),
+        Candidate(
+            "c1", 1, "Berlin", "VisibleText", "ocr", Rect(140, 200, 70, 20), Rect(140, 200, 70, 20), 150, 250
+        ),
+        Candidate(
+            "c2", 2, "Export", "Button", "ax", Rect(680, 198, 60, 24), Rect(680, 198, 60, 24), 680, 250
+        ),
+        Candidate(
+            "c3", 3, "ORD-9415", "VisibleText", "ocr", Rect(20, 260, 90, 20), Rect(20, 260, 90, 20), 50, 320
+        ),
+        Candidate(
+            "c4", 4, "Tokyo", "VisibleText", "ocr", Rect(140, 260, 70, 20), Rect(140, 260, 70, 20), 150, 320
+        ),
+        Candidate(
+            "c5", 5, "Export", "Button", "ax", Rect(680, 258, 60, 24), Rect(680, 258, 60, 24), 680, 320
+        ),
         Candidate("c6", 6, "Refresh", "Button", "ax", Rect(20, 40, 70, 24), Rect(20, 40, 70, 24), 45, 50),
     ]
     criteria = _build_candidate_criteria(cands, "None found")
@@ -631,7 +695,11 @@ def test_reflex_client_strict_schema_cache_salt_422_fallback() -> None:
                     {
                         "model": body["model"],
                         "answers": {
-                            "ok": {"type": "noul", "noul": 0.99, "probabilities": {"false": 0.01, "true": 0.99}}
+                            "ok": {
+                                "type": "noul",
+                                "noul": 0.99,
+                                "probabilities": {"false": 0.01, "true": 0.99},
+                            }
                         },
                         "usage": {"latency_ms": 62.1},
                     }
@@ -651,7 +719,11 @@ def test_reflex_client_strict_schema_cache_salt_422_fallback() -> None:
         r1 = client.ask(state="ready", questions=q, cache_salt="salt-1")
         assert r1.prob("ok") == 0.99
         assert client._supports_cache_salt is False
-        assert len(seen_payloads) == 2 and "cache_salt" in seen_payloads[0] and "cache_salt" not in seen_payloads[1]
+        assert (
+            len(seen_payloads) == 2
+            and "cache_salt" in seen_payloads[0]
+            and "cache_salt" not in seen_payloads[1]
+        )
 
         # Subsequent call remembers incompatibility and omits cache_salt directly (1 round-trip).
         r2 = client.ask(state="ready", questions=q, cache_salt="salt-2")
