@@ -4,7 +4,7 @@ Describe the user-visible issue, its cause, and the fix.
 
 ## Local build and verification
 
-Follow [Local builds for every PR](https://github.com/APUS-AI-Lab/apus-reflex-skydive/blob/main/README.md#local-builds-for-every-pr). Run `./scripts/check_local_build.sh` from the reviewed checkout. Record any command differences and explain skipped checks.
+Follow [Local builds for every PR](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/blob/main/README.md#local-builds-for-every-pr). Run `./scripts/check_local_build.sh` from the reviewed checkout. Record any command differences and explain skipped checks.
 
 - [ ] Identify the tested commit, macOS version, architecture, Python, uv and Swift versions.
 - [ ] Confirm the editable install imports this checkout. Include Ruff, formatting and pytest results.

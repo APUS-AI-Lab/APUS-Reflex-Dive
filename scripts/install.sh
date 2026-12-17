@@ -8,7 +8,7 @@
 #   ./scripts/install.sh --remote-url https://... --api-key ...
 set -euo pipefail
 
-REPO_URL="${REFLEXDIVE_REPO_URL:-https://github.com/APUS-AI-Lab/apus-reflex-skydive.git}"
+REPO_URL="${REFLEXDIVE_REPO_URL:-https://github.com/APUS-AI-Lab/APUS-Reflex-Dive.git}"
 INSTALL_DIR=""
 WITH_MLX=0
 WITH_VOICE=0

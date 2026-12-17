@@ -1,6 +1,6 @@
 <div align="center">
 
-# ⚡ APUS Reflex SkyDive (`apus-reflex-skydive`)
+# ⚡ APUS Reflex SkyDive (`APUS-Reflex-Dive`)
 
 **Reflex-First, Zero-Focus-Steal macOS Real-Time Multimodal Copilot & Background Screen Watchdog**
 
@@ -75,7 +75,7 @@ Shareable YAML packs live in [`recipes/community/`](recipes/community/) and can 
 ## Quick Start
 
 ### Option 1 — macOS `.dmg` app
-Download `APUS-Reflex-Dive-0.1.0-arm64.dmg` from [GitHub Releases](https://github.com/APUS-AI-Lab/apus-reflex-skydive/releases):
+Download `APUS-Reflex-Dive-0.1.0-arm64.dmg` from [GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases):
 
 1. Drag **`APUS Reflex Dive.app`** into **`Applications`**.
 2. Open **APUS Reflex Dive** — on first launch, a native Apple setup window automatically initializes the lightweight local Python 3.13 runtime (`uv`) with zero terminal steps.
@@ -85,15 +85,17 @@ Preview builds can be ad-hoc signed. Check the release origin and checksum. If G
 
 ### Option 2 — Install the CLI from a checkout
 
-Choose one installer command after cloning. To test a PR without replacing your installed CLI or app, follow [Local builds for every PR](#local-builds-for-every-pr).
+Clone the repository, then run the installer. To test a PR without replacing your installed CLI or app, follow [Local builds for every PR](#local-builds-for-every-pr).
 
 ```bash
-git clone https://github.com/APUS-AI-Lab/apus-reflex-skydive.git
-cd apus-reflex-skydive
-./scripts/install.sh                # Install the current checkout and link ~/.local/bin/rdive
-./scripts/install.sh --voice        # Optional offline speech dependencies
-./scripts/install.sh --mlx --with-app  # Optional Apple Silicon MLX and ~/Applications app
+git clone https://github.com/APUS-AI-Lab/APUS-Reflex-Dive.git
+cd APUS-Reflex-Dive
+./scripts/install.sh
+~/.local/bin/rdive --version
+~/.local/bin/rdive ui
 ```
+
+Use `./scripts/install.sh --voice` for offline speech dependencies or `./scripts/install.sh --mlx --with-app` for Apple Silicon MLX and a native app in `~/Applications`.
 
 Run the installer again from the updated checkout to switch the CLI to that source. It preserves existing settings unless you supply configuration options. A previous app under `~/Applications` is retained in a hidden `.rdive-previous.*` folder. The DMG runtime installer stores each bundled source snapshot under `~/.local/share/apus-reflex-dive/`.
 
@@ -114,8 +116,8 @@ Use macOS 14+, Xcode or Command Line Tools with `swiftc`, and [uv](https://docs.
 To check a GitHub pull request, review its code first. Replace `123` with the PR number. A checkout runs code from that PR, so use a trusted revision.
 
 ```bash
-git clone https://github.com/APUS-AI-Lab/apus-reflex-skydive.git
-cd apus-reflex-skydive
+git clone https://github.com/APUS-AI-Lab/APUS-Reflex-Dive.git
+cd APUS-Reflex-Dive
 PR=123
 git fetch origin "pull/$PR/head"
 git switch --detach FETCH_HEAD

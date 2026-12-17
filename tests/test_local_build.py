@@ -181,3 +181,11 @@ def test_subprocesses_do_not_modify_signed_application_or_import_old_cwd():
     swift = (ROOT / "scripts/macos_app_main.swift").read_text()
     for name in ("PYTHONDONTWRITEBYTECODE", "PYTHONSAFEPATH"):
         assert f'env["{name}"] = "1"' in swift
+
+
+def test_clone_commands_and_installer_share_the_canonical_repository():
+    url = "https://github.com/APUS-AI-Lab/APUS-Reflex-Dive"
+    readme = (ROOT / "README.md").read_text()
+    assert f"git clone {url}.git\ncd APUS-Reflex-Dive" in readme
+    assert url + ".git" in (ROOT / "scripts/install.sh").read_text()
+    assert url + "/blob/main/" in (ROOT / ".github/pull_request_template.md").read_text()
