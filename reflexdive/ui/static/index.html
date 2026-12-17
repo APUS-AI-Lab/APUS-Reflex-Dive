@@ -57,7 +57,7 @@
 
       <!-- Block 2: Single Hero Command Capsule -->
       <div class="command-capsule" id="capsuleAnchor">
-        <button class="mic-circle" id="btnVoiceToggle" type="button" aria-pressed="false" aria-label="语音指令">
+        <button class="mic-circle" id="btnVoiceToggle" type="button" aria-label="说一次指令">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="9" y="2" width="6" height="11" rx="3"/>
             <path d="M5 10a7 7 0 0 0 14 0"/>
@@ -75,24 +75,64 @@
           spellcheck="false"
         />
 
-        <button class="kbd-cap" id="btnRunCapsule" type="button">^Space</button>
+        <button class="kbd-cap" id="btnRunCapsule" type="button">执行</button>
       </div>
 
       <!-- Block 3: Apple 3-Way Segmented Control + Whisper Caption & Target Window -->
       <div class="mode-block" id="modeAnchor">
-        <div class="apple-segmented" role="radiogroup" aria-label="Execution mode">
+        <fieldset id="modeSwitch" class="apple-segmented" role="radiogroup" aria-label="Execution mode">
           <div class="seg-thumb" id="modeThumb" aria-hidden="true"></div>
           <button class="seg-option" data-exec-mode="point" role="radio" aria-checked="false" type="button" data-i18n="mode_point">指路</button>
           <button class="seg-option" data-exec-mode="background" role="radio" aria-checked="true" type="button" data-i18n="mode_background">后台</button>
           <button class="seg-option" data-exec-mode="drive" role="radio" aria-checked="false" type="button" data-i18n="mode_drive">接管</button>
-        </div>
+        </fieldset>
         <div class="mode-sub-row">
-          <p class="mode-caption" id="modeCaption">后台静默操作，光标纹丝不动。</p>
           <label class="sr-only" for="selTargetWindow" data-i18n="window_label">选择目标窗口</label>
-          <select id="selTargetWindow" class="win-ghost-select">
-            <option value="">全屏 ▾</option>
+          <select id="selTargetWindow" class="task-select" aria-describedby="modeCaption">
+            <option value="">选择目标窗口</option>
           </select>
+          <label class="task-inline" id="taskBudgetRow">
+            <span class="sr-only" data-i18n="task_budget">最多执行轮数</span>
+            <select id="taskBudget" class="task-select">
+              <option value="4" data-i18n="task_short">最多 4 轮</option>
+              <option value="16" data-i18n="task_long">最多 16 轮</option>
+            </select>
+          </label>
         </div>
+        <label id="taskPointerRow" class="mode-sub-row" hidden>
+          <span data-i18n="task_pointer">本次运行的指针权限</span>
+          <select id="taskPointer" class="task-select" autocomplete="off" aria-describedby="taskPointerHint">
+            <option value="off" data-i18n="task_off">禁用</option>
+            <option value="fallback" data-i18n="task_fallback">按需使用前台指针</option>
+            <option value="foreground" data-i18n="task_foreground">始终使用前台指针</option>
+          </select>
+        </label>
+        <p id="taskPointerHint" class="mode-caption" data-i18n="task_hint" hidden>请将目标窗口置于前台。恢复时需重新授权。</p>
+        <p class="mode-caption" id="modeCaption">后台操作不移动指针。请手动提交、付款或删除。</p>
+        <p id="taskListenerHint" class="mode-caption" data-i18n="task_listener_active" hidden>持续监听已开启，请先在场景列表中停止监听。</p>
+        <div id="taskError" role="alert" hidden></div>
+        <section id="taskPanel" aria-labelledby="taskStatus" hidden>
+          <div class="task-header">
+            <strong id="taskStatus" role="status"></strong>
+            <div class="chip-row">
+              <button class="chip-btn" type="button" id="taskPause" data-i18n="task_pause" hidden>暂停</button>
+              <button class="chip-btn" type="button" id="taskResume" data-i18n="task_resume" hidden>继续</button>
+              <button class="chip-btn" type="button" id="taskCancel" data-i18n="task_cancel" hidden>取消</button>
+            </div>
+          </div>
+          <div id="taskDetails">
+            <div class="task-metrics">
+              <span id="taskTarget"></span>
+              <span id="taskProgress"></span>
+            </div>
+            <div id="taskNotice" hidden></div>
+            <div id="taskPending" hidden></div>
+            <div class="task-explanation">
+              <div id="taskNotes"></div>
+              <div id="taskEvidence"></div>
+            </div>
+          </div>
+        </section>
       </div>
 
       <hr class="hairline" />
@@ -390,6 +430,7 @@
     </div>
   </div>
 
+  <script src="/task-panel.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

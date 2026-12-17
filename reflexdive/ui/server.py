@@ -11,6 +11,7 @@ from __future__ import annotations
 import collections
 import datetime as dt
 import json
+import math
 import os
 import secrets
 import subprocess
@@ -26,14 +27,16 @@ from .. import __version__
 from ..audio.stt import find_local_model_dir
 from ..client.mlx_local import MLXReflexClient, detect_apple_silicon_profile
 from ..client.planner import SlowBrainPlanner, provider_dicts
-from ..config import DEFAULT_CONFIG_PATH, load_config, save_config
+from ..config import config_path, display_endpoint, load_config, load_stored_config, save_config
 from ..engine.loop import make_client
+from ..engine.session import TaskSession, TaskStopped
 from ..mac.ax import is_trusted as ax_is_trusted
 from ..mac.capture import list_windows, screen_recording_granted
 from ..recipes.dual_brain import run_do
 from ..recipes.point_guide import run_point
 from ..recipes.slide_catcher import run_catch
 from ..recipes.sweeper import run_sweep
+from ..recipes.voice_copilot import run_voice
 from ..recipes.watchdog import run_watch
 from ..recipes.yaml_loader import (
     find_community_recipe,
@@ -41,6 +44,7 @@ from ..recipes.yaml_loader import (
     list_community_recipes,
     recipe_to_cli_args,
 )
+from .tasks import Request, TaskConflict, TaskController
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MIME_TYPES = {
@@ -53,11 +57,33 @@ MIME_TYPES = {
 }
 
 
+def _capture_target(query: str | None) -> str:
+    """A missing picker value must never widen a menu recipe to the entire display."""
+    value = (query or "").strip().casefold()
+    if not value:
+        raise ValueError("Select a visible target window")
+    windows = [w for w in list_windows(include_untitled=True) if w.on_screen]
+    if value.isdecimal():
+        matches = [w for w in windows if w.window_id == int(value)]
+    else:
+        # Preserve named targets saved in community recipes only when unambiguous.
+        matches = [w for w in windows if value in (w.app_name.casefold(), w.title.casefold())]
+    if len(matches) != 1:
+        raise ValueError("Select one visible target window")
+    TaskSession().authorize(matches[0], load_config())
+    return str(matches[0].window_id)
+
+
 class UIRuntime:
     """Thread-safe controller for active background recipes and live event feed."""
 
     def __init__(self, *, auth_token: str | None = None):
         self.auth_token = auth_token
+        self.tasks = TaskController(
+            self._execute_task,
+            lambda: list_windows(include_untitled=True),
+            lambda: "voice" in self.active_recipes(),
+        )
         self._health_busy = False
         self._permissions_ready = threading.Event()
         self._permissions_busy = False
@@ -73,6 +99,32 @@ class UIRuntime:
         self._last_health: dict[str, Any] = {"ok": False, "ms": 0.0, "models": [], "checked_at": 0.0}
         self._voice_install: dict[str, Any] = {"status": "idle", "detail": ""}
         self._log_event("system", "green", "Reflex Dive 已就绪", f"v{__version__}")
+
+    def _execute_task(self, session, request: Request):
+        cfg = load_config()
+        # A queued worker must honor the original selection even if its title has since changed.
+        session.authorize(session.target, cfg, write=not request.voice)
+        client = make_client(cfg)
+        options = dict(
+            window_query=str(request.window_id),
+            session=session,
+            max_turns=request.max_turns,
+            force_planner=request.force_planner,
+            foreground=request.foreground,
+            allow_mouse=request.allow_mouse,
+            show_halo=True,
+            log=lambda _m: None,
+        )
+        if request.voice:
+            session.update("listening", "Listening for one command")
+            result = run_voice(client, cfg, **options).task
+        else:
+            result = run_do(client, cfg, goal=request.goal, **options)
+        level = "green" if result.completed else "red" if result.stopped_by_safety else "amber"
+        self._log_event(
+            "voice" if request.voice else "do", level, session.status, result.notes, ms=result.total_ms
+        )
+        return result
 
     def _log_event(
         self,
@@ -128,40 +180,49 @@ class UIRuntime:
             }
 
     def start_background(self, name: str, args: list[str], summary: str) -> dict[str, Any]:
-        self.stop_background(name, silent=True)
-        env = os.environ.copy()
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "reflexdive", *args],
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        with self._lock:
-            self._procs[name] = {
-                "proc": proc,
-                "started_at": dt.datetime.now().strftime("%H:%M:%S"),
-                "summary": summary,
-            }
-        self._log_event(name, "green", f"Started {name}", summary)
-        return {"ok": True, "name": name, "pid": proc.pid, "summary": summary}
+        # Serialize process launch, registration and stop acknowledgements.
+        with self.tasks.launch_lock:
+            self.stop_background(name, silent=True)
+            env = os.environ.copy()
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "reflexdive", *args],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            with self._lock:
+                self._procs[name] = {
+                    "proc": proc,
+                    "started_at": dt.datetime.now().strftime("%H:%M:%S"),
+                    "summary": summary,
+                }
+            self._log_event(name, "green", f"Started {name}", summary)
+            return {"ok": True, "name": name, "pid": proc.pid, "summary": summary}
 
     def stop_background(self, name: str, *, silent: bool = False) -> dict[str, Any]:
-        with self._lock:
-            info = self._procs.pop(name, None)
-        if info is not None:
-            proc = info["proc"]
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-            if not silent:
-                self._log_event(name, "cyan", f"Stopped {name}", info.get("summary", ""))
-            return {"ok": True, "stopped": name}
-        return {"ok": True, "stopped": None}
+        # Serialize process launch, registration and stop acknowledgements.
+        with self.tasks.launch_lock:
+            with self._lock:
+                info = self._procs.pop(name, None)
+            if info is not None:
+                proc = info["proc"]
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                if not silent:
+                    self._log_event(name, "cyan", f"Stopped {name}", info.get("summary", ""))
+                return {"ok": True, "stopped": name}
+            return {"ok": True, "stopped": None}
 
     def stop_all(self) -> dict[str, Any]:
+        with self.tasks.launch_lock:
+            return self._stop_all()
+
+    def _stop_all(self) -> dict[str, Any]:
+        self.tasks.stop()
         with self._lock:
             names = list(self._procs.keys())
         for name in names:
@@ -248,21 +309,21 @@ class UIRuntime:
 
         return {
             "version": __version__,
-            "config_path": str(DEFAULT_CONFIG_PATH),
+            "config_path": str(config_path()),
             "config": {
                 "backend": cfg.backend,
-                "reflex_url": cfg.reflex_url,
+                "reflex_url": display_endpoint(cfg.reflex_url),
                 "reflex_model": cfg.reflex_model,
                 "remote_protocol": cfg.remote_protocol,
                 "has_api_key": bool(cfg.api_key),
                 "mlx_mode": cfg.mlx_mode,
-                "mlx_url": cfg.mlx_url,
+                "mlx_url": display_endpoint(cfg.mlx_url),
                 "mlx_model": cfg.mlx_model,
-                "ollama_url": cfg.ollama_url,
+                "ollama_url": display_endpoint(cfg.ollama_url),
                 "ollama_model": cfg.ollama_model,
                 "planner_provider": cfg.planner_provider,
                 "planner_resolved": SlowBrainPlanner(cfg).resolved_provider(),
-                "planner_url": cfg.planner_url,
+                "planner_url": display_endpoint(cfg.planner_url),
                 "planner_model": cfg.planner_model,
                 "risk_threshold": cfg.risk_threshold,
                 "block_threshold": cfg.block_threshold,
@@ -270,7 +331,10 @@ class UIRuntime:
                 "use_ocr": cfg.use_ocr,
                 "allow_mouse_fallback": cfg.allow_mouse_fallback,
             },
-            "providers": provider_dicts(cfg),
+            "providers": [
+                p | {"path_or_url": display_endpoint(p["path_or_url"])} if "path_or_url" in p else p
+                for p in provider_dicts(cfg)
+            ],
             "health": {
                 "ok": self._last_health["ok"],
                 "models": self._last_health["models"],
@@ -293,6 +357,7 @@ class UIRuntime:
                 "voice_install": voice_install,
             },
             "active": self.active_recipes(),
+            "current_task": self.tasks.snapshot(),
             "events": events,
         }
 
@@ -314,7 +379,26 @@ class UIRuntime:
         ]
 
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
-        cfg = load_config()
+        cfg = load_stored_config()
+        for key in ("reflex_url", "mlx_url", "ollama_url", "planner_url"):
+            if key not in patch:
+                continue
+            value = patch[key]
+            if not isinstance(value, str) or display_endpoint(value) != value or value == "<redacted>":
+                raise ValueError(f"Use a plain endpoint URL for {key} and a separate API key")
+            endpoint = value.strip()
+            if endpoint:
+                try:
+                    parts = urlsplit(endpoint)
+                    if (
+                        parts.scheme not in ("http", "https")
+                        or not parts.hostname
+                        or parts.port == 0
+                        or any(c.isspace() for c in endpoint)
+                    ):
+                        raise ValueError
+                except ValueError:
+                    raise ValueError(f"Invalid HTTP endpoint for {key}") from None
         if "backend" in patch and patch["backend"] in ("remote", "mlx", "ollama", "auto"):
             cfg.backend = str(patch["backend"])
         if "reflex_url" in patch and str(patch["reflex_url"]).strip():
@@ -363,16 +447,24 @@ class UIRuntime:
             pval = str(patch["planner_api_key"]).strip()
             if pval != "__KEEP__":
                 cfg.planner_api_key = pval or None
-        if "risk_threshold" in patch:
-            cfg.risk_threshold = max(0.15, min(0.75, float(patch["risk_threshold"])))
-        if "block_threshold" in patch:
-            cfg.block_threshold = max(cfg.risk_threshold + 0.05, min(0.98, float(patch["block_threshold"])))
-        if "draw_som_tags" in patch:
-            cfg.draw_som_tags = bool(patch["draw_som_tags"])
-        if "use_ocr" in patch:
-            cfg.use_ocr = bool(patch["use_ocr"])
-        if "allow_mouse_fallback" in patch:
-            cfg.allow_mouse_fallback = bool(patch["allow_mouse_fallback"])
+        for key in ("risk_threshold", "block_threshold"):
+            if key in patch:
+                value = patch[key]
+                if type(value) not in (int, float) or not 0 <= value <= 1 or not math.isfinite(value):
+                    raise ValueError("Risk thresholds must be finite numbers in [0,1]")
+                setattr(cfg, key, float(value))
+        if (
+            not 0.15 <= cfg.risk_threshold <= 0.75
+            or not cfg.risk_threshold + 0.05 <= cfg.block_threshold <= 0.98
+        ):
+            raise ValueError(
+                "Choose a risk threshold from 0.15 to 0.75 and a block threshold at least 0.05 higher, up to 0.98"
+            )
+        for key in ("draw_som_tags", "use_ocr", "allow_mouse_fallback"):
+            if key in patch:
+                if type(patch[key]) is not bool:
+                    raise ValueError(f"{key} must be a JSON boolean")
+                setattr(cfg, key, patch[key])
 
         path = save_config(cfg)
         self._last_health["checked_at"] = 0.0
@@ -404,10 +496,17 @@ class UIRuntime:
     def run_action(self, payload: dict[str, Any]) -> dict[str, Any]:
         action = str(payload.get("action") or "")
         window = str(payload.get("window") or "").strip() or None
-        cfg = load_config()
-        client = make_client(cfg)
+        # Stopping, repairing a broken profile and opening system settings
+        # must still work if model configuration is temporarily unusable.
+        if action in ("watch_start", "watch_once", "sweep_once", "catch_once"):
+            window = _capture_target(window)
+        if action in ("point", "watch_once", "sweep_once", "catch_once"):
+            cfg = load_config()
+            client = make_client(cfg)
 
         if action == "point":
+            if not window or not window.isdecimal():
+                raise ValueError("Select a window before using Point")
             query = str(payload.get("query") or "").strip()
             if not query:
                 return {"ok": False, "error": "Enter what to locate on screen."}
@@ -438,51 +537,38 @@ class UIRuntime:
             }
 
         if action == "do":
-            goal = str(payload.get("goal") or "").strip()
-            if not goal:
-                return {"ok": False, "error": "Enter a task goal."}
-            res = run_do(
-                client,
-                cfg,
-                goal=goal,
-                window_query=window,
-                show_halo=True,
-                log=lambda _m: None,
+            if not window or not window.isdecimal():
+                return {"ok": False, "error": "Select a window by ID before starting a task."}
+            return self.tasks.start(
+                {
+                    "goal": payload.get("goal"),
+                    "window_id": int(window),
+                    "max_turns": payload.get("max_turns", 4),
+                },
+                synchronous=True,
             )
-            lvl = "red" if res.stopped_by_safety else ("green" if res.completed else "amber")
-            self._log_event(
-                "do",
-                lvl,
-                f"Task: {goal[:48]}",
-                res.notes,
-                ms=res.total_ms,
-            )
-            return {
-                "ok": res.completed,
-                "completed": res.completed,
-                "stopped_by_safety": res.stopped_by_safety,
-                "used_slow_planner": res.used_slow_planner,
-                "notes": res.notes,
-                "ms": round(res.total_ms, 1),
-            }
 
         if action == "watch_toggle":
             key = str(payload.get("key") or "watch").strip() or "watch"
             if key in self.active_recipes():
                 return self.stop_background(key)
+            window = _capture_target(window)
             condition = str(payload.get("until") or "").strip()
             if not condition:
                 return {"ok": False, "error": "Enter a visual watch condition."}
             then_act = str(payload.get("then") or "").strip()
             args = ["watch", "--until", condition]
-            if window:
-                args += ["--window", window]
+            if payload.get("verify_file"):
+                args.extend(["--verify-file", str(payload["verify_file"])])
+            if payload.get("failure_text"):
+                args.extend(["--failure-text", str(payload["failure_text"])])
+            args += ["--window", window]
             if then_act:
                 args += ["--then", then_act]
             if payload.get("speak"):
                 args.append("--speak")
             label = str(payload.get("label") or condition[:28])
-            summary = f"{label} · {window or '全屏'}"
+            summary = f"{label} · {window}"
             return self.start_background(key, args, summary)
 
         if action == "watch_start":
@@ -491,13 +577,16 @@ class UIRuntime:
                 return {"ok": False, "error": "Enter a visual watch condition."}
             then_act = str(payload.get("then") or "").strip()
             args = ["watch", "--until", condition]
-            if window:
-                args += ["--window", window]
+            if payload.get("verify_file"):
+                args.extend(["--verify-file", str(payload["verify_file"])])
+            if payload.get("failure_text"):
+                args.extend(["--failure-text", str(payload["failure_text"])])
+            args += ["--window", window]
             if then_act:
                 args += ["--then", then_act]
             if payload.get("speak"):
                 args.append("--speak")
-            summary = f"{window or 'Display'} · until {condition[:36]}"
+            summary = f"{window} · until {condition[:36]}"
             return self.start_background("watch", args, summary)
 
         if action == "watch_once":
@@ -508,6 +597,8 @@ class UIRuntime:
                 client,
                 cfg,
                 condition=condition,
+                verify_file=payload.get("verify_file") or None,
+                failure_text=str(payload.get("failure_text") or ""),
                 window_query=window,
                 then_action=str(payload.get("then") or "").strip(),
                 once=True,
@@ -524,25 +615,32 @@ class UIRuntime:
             return {
                 "ok": True,
                 "triggered": res.triggered,
+                "failed": res.failed,
+                "reason": res.reason,
+                "file_verified": res.file_verified,
                 "prob": round(res.trigger_prob, 3),
                 "ms": round(res.reflex_ms, 1),
             }
 
         if action == "voice_toggle":
-            if "voice" in self.active_recipes():
-                return self.stop_background("voice")
-            args = ["voice", "--loop"]
-            if window:
-                args += ["--window", window]
-            return self.start_background("voice", args, f"Listening -> {window or 'Display'}")
+            with self.tasks.launch_lock:
+                if "voice" in self.active_recipes():
+                    return self.stop_background("voice")
+                current = self.tasks.snapshot()
+                if current and not current["terminal"]:
+                    raise TaskConflict("Stop the current task before listening")
+                if not window or not window.isdecimal():
+                    raise ValueError("Select a visible window to start listening")
+                window = _capture_target(window)
+                return self.start_background(
+                    "voice", ["voice", "--loop", "--window", window], f"Listening -> {window}"
+                )
 
         if action == "sweep_toggle":
             if "sweep" in self.active_recipes():
                 return self.stop_background("sweep")
-            args = ["sweep"]
-            if window:
-                args += ["--window", window]
-            return self.start_background("sweep", args, f"Guarding {window or 'Display'}")
+            window = _capture_target(window)
+            return self.start_background("sweep", ["sweep", "--window", window], f"Guarding {window}")
 
         if action == "sweep_once":
             res = run_sweep(client, cfg, window_query=window, once=True, log=lambda _m: None)
@@ -564,10 +662,9 @@ class UIRuntime:
             if "catch" in self.active_recipes():
                 return self.stop_background("catch")
             out = str(payload.get("out") or (Path.home() / "Desktop" / "ReflexDive-Captures"))
-            args = ["catch", "--out", out]
-            if window:
-                args += ["--window", window]
-            return self.start_background("catch", args, f"{window or 'Display'} -> {Path(out).name}")
+            window = _capture_target(window)
+            args = ["catch", "--out", out, "--window", window]
+            return self.start_background("catch", args, f"{window} -> {Path(out).name}")
 
         if action == "catch_once":
             out = str(payload.get("out") or (Path.home() / "Desktop" / "ReflexDive-Captures"))
@@ -596,8 +693,9 @@ class UIRuntime:
             proc_key = f"recipe:{rec.id}"
             if proc_key in self.active_recipes():
                 return self.stop_background(proc_key)
-            cli_args = recipe_to_cli_args(rec, window_override=window or rec.window or None)
-            summary = f"{rec.title} · {window or rec.window or '全屏'}"
+            window = _capture_target(window or rec.window)
+            cli_args = recipe_to_cli_args(rec, window_override=window)
+            summary = f"{rec.title} · {window}"
             return self.start_background(proc_key, cli_args, summary)
 
         if action == "import_recipe":
@@ -617,7 +715,8 @@ class UIRuntime:
             )
 
         if action == "stop_recipe":
-            return self.stop_background(str(payload.get("name") or ""))
+            with self.tasks.launch_lock:
+                return self.stop_background(str(payload.get("name") or ""))
 
         if action == "stop_all":
             return self.stop_all()
@@ -642,9 +741,10 @@ class UIRuntime:
             return {"ok": True, "pane": pane}
 
         if action == "open_config":
-            if not DEFAULT_CONFIG_PATH.exists():
-                save_config(load_config())
-            subprocess.Popen(["/usr/bin/open", str(DEFAULT_CONFIG_PATH)])
+            path = config_path()
+            if not path.exists():
+                save_config(load_stored_config())
+            subprocess.Popen(["/usr/bin/open", str(path)])
             return {"ok": True}
 
         if action == "open_captures":
@@ -756,6 +856,8 @@ def create_ui_server(
     auth_token: str | None = None,
     quiet: bool = True,
 ) -> tuple[ThreadingHTTPServer, UIRuntime]:
+    if host not in ("127.0.0.1", "localhost"):
+        raise ValueError("The UI must use a loopback address")
     runtime = UIRuntime(auth_token=auth_token)
 
     class Handler(BaseHTTPRequestHandler):
@@ -764,6 +866,18 @@ def create_ui_server(
         def log_message(self, fmt: str, *args: Any) -> None:
             if not quiet:
                 super().log_message(fmt, *args)
+
+        def _local_request(self) -> bool:
+            host = self.headers.get("Host", "").lower()
+            port = self.server.server_address[1]
+            origin = self.headers.get("Origin")
+            if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or (
+                origin and origin != f"http://{host}"
+            ):
+                self.close_connection = True
+                self._send_json(403, {"error": "Loopback origin required"})
+                return False
+            return True
 
         def _authorized(self, query_token: str | None = None) -> bool:
             if not runtime.auth_token:
@@ -785,7 +899,7 @@ def create_ui_server(
         def _send_static(self, rel_path: str) -> None:
             clean = rel_path.lstrip("/") or "index.html"
             target = (STATIC_DIR / clean).resolve()
-            if not str(target).startswith(str(STATIC_DIR.resolve())) or not target.is_file():
+            if not target.is_relative_to(STATIC_DIR.resolve()) or not target.is_file():
                 self._send_json(404, {"error": "Not found"})
                 return
             raw = target.read_bytes()
@@ -800,22 +914,41 @@ def create_ui_server(
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 2 * 1024 * 1024:
-                return {}
+                self.close_connection = True
+                raise ValueError("Expected a JSON request body of at most 2 MiB")
             parsed = json.loads(self.rfile.read(length))
-            return parsed if isinstance(parsed, dict) else {}
+            if not isinstance(parsed, dict):
+                raise ValueError("Expected a JSON object")
+            return parsed
 
         def do_GET(self) -> None:
+            if not self._local_request():
+                return
             parts = urlsplit(self.path)
             path = parts.path
             qs = parse_qs(parts.query)
             qtok = qs.get("token", [None])[0]
 
+            if path.startswith("/api/tasks/"):
+                if not self._authorized(qtok):
+                    self._send_json(401, {"error": "Unauthorized"})
+                    return
+                try:
+                    self._send_json(200, runtime.tasks.snapshot(path.removeprefix("/api/tasks/")))
+                except KeyError:
+                    self._send_json(404, {"error": "Unknown task"})
+                return
             if path == "/api/status":
                 if not self._authorized(qtok):
                     self._send_json(401, {"error": "Unauthorized"})
                     return
                 refresh = qs.get("refresh", ["0"])[0] == "1"
-                self._send_json(200, runtime.get_status(check_health=refresh))
+                try:
+                    self._send_json(200, runtime.get_status(check_health=refresh))
+                except ValueError:
+                    self._send_json(
+                        400, {"error": "Invalid configuration. Open the configuration file to repair it."}
+                    )
                 return
             if path == "/api/windows":
                 if not self._authorized(qtok):
@@ -835,6 +968,8 @@ def create_ui_server(
             self._send_static(path)
 
         def do_POST(self) -> None:
+            if not self._local_request():
+                return
             parts = urlsplit(self.path)
             qs = parse_qs(parts.query)
             if not self._authorized(qs.get("token", [None])[0]):
@@ -842,7 +977,12 @@ def create_ui_server(
                 return
             try:
                 body = self._read_json()
-                if parts.path == "/api/config":
+                if parts.path == "/api/tasks":
+                    self._send_json(202, runtime.tasks.start(body))
+                elif parts.path.startswith("/api/tasks/"):
+                    tid, _, command = parts.path.removeprefix("/api/tasks/").partition("/")
+                    self._send_json(200, runtime.tasks.control(tid, command, body))
+                elif parts.path == "/api/config":
                     self._send_json(200, runtime.update_config(body))
                 elif parts.path == "/api/test":
                     self._send_json(200, runtime.test_engine(str(body.get("target") or "remote")))
@@ -850,8 +990,19 @@ def create_ui_server(
                     self._send_json(200, runtime.run_action(body))
                 else:
                     self._send_json(404, {"error": "Not found"})
+            except TaskStopped as exc:
+                self._send_json(
+                    403 if exc.status == "blocked" else 409,
+                    {"error": str(exc), "status": exc.status, "ok": False},
+                )
+            except TaskConflict as exc:
+                self._send_json(409, {"error": str(exc)})
+            except KeyError:
+                self._send_json(404, {"error": "Unknown task"})
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
             except Exception as exc:
-                self._send_json(500, {"ok": False, "error": str(exc)})
+                self._send_json(500, {"ok": False, "error": type(exc).__name__})
 
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True

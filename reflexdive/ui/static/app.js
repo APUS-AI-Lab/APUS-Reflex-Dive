@@ -27,10 +27,69 @@
       mode_background: "后台",
       mode_drive: "接管",
       cap_point: "只画光圈指路，绝不点击任何按钮。",
-      cap_background: "后台静默操作，光标纹丝不动。",
-      cap_drive: "多步自动执行，付款删档必红灯刹车。",
-      window_all: "全屏 ▾",
+      cap_background: "后台操作不移动指针。提交、付款和删除请手动完成。",
+      cap_drive: "接管会分步执行。提交、付款和删除请手动完成。",
+      task_stop: "停止",
+      task_conflict: "任务状态已变化。请核对最新进度后再操作。",
+      task_listener_active: "持续监听已开启，请先在场景列表中停止监听。",
+      task_window_closed: "目标窗口已不可见，请重新选择。",
+      task_windows_error: "无法读取窗口列表，恢复连接后请重新选择。",
       window_label: "选择目标窗口",
+      task_mode: "执行模式",
+      task_mouse_active: "已授权前台指针，请将目标窗口保持在前台。",
+      task_wait_background: "可收起面板，任务会在后台继续。",
+      task_blocked: "已拦截",
+      task_budget: "最多执行轮数",
+      task_cancel: "取消",
+      task_cancelled: "已取消",
+      task_cancelling: "正在取消…",
+      task_choose_window: "请先选择一个可见的目标窗口。",
+      task_completed: "已完成",
+      task_recent: "最近任务",
+      task_screen_checked: "画面已复核",
+      task_preview: "预览",
+      task_scrolled: "已滚动到新位置",
+      task_changed: "窗口内容或位置变了。等画面稳定后再试。",
+      task_no_change: "操作后画面没有变化。请先核对结果，避免重复操作。",
+      task_scroll_end: "已到滚动边界。请换个方向或核对目标位置。",
+      task_permissions: "请检查窗口访问策略及 macOS 的录屏和辅助功能权限。",
+      task_show_window: "请将目标窗口移到前台，确保没有遮挡。",
+      task_pointer_needed: "后台无法操作这个控件。请手动操作，或在「接管」中授权前台指针。",
+      task_retry_voice: "请重新说出完整指令，说明操作和目标。",
+      task_check_service: "请检查目标窗口、系统权限和模型连接后再试。",
+      task_checking: "正在检查操作风险",
+      task_waiting: "等待窗口变化",
+      task_executing: "正在操作",
+      task_exhausted: "已达轮数上限",
+      task_failed: "任务失败",
+      task_fallback: "按需使用前台指针",
+      task_filtered: "未执行指令",
+      task_foreground: "始终使用前台指针",
+      task_hint: "请将目标窗口置于前台。恢复时需重新授权。",
+      task_invalid: "未收到有效任务状态，请检查服务连接。",
+      task_listening: "正在识别语音",
+      task_long: "最多 16 轮",
+      task_observing: "正在观察",
+      task_off: "禁用",
+      task_pause: "暂停",
+      task_paused: "已暂停",
+      task_pausing: "正在暂停…",
+      task_planning: "正在规划",
+      task_pointer: "本次运行的前台指针权限",
+      task_queued: "等待执行",
+      task_resume: "继续",
+      task_resume_window: "请选中原任务的窗口和执行模式后继续。",
+      task_resuming: "正在恢复…",
+      task_run: "执行",
+      task_running: "运行中",
+      task_short: "最多 4 轮",
+      task_speak: "说一次指令",
+      task_starting: "正在启动任务…",
+      task_unverified: "结果未确认，请先核对窗口。",
+      task_verifying: "正在验证结果",
+      task_progress: (turns, max, seconds) => `${turns}/${max} 轮 · ${seconds} 秒`,
+      task_evidence: (detail) => `验证依据 · ${detail}`,
+      task_refresh_error: (detail) => `无法刷新任务状态 · ${detail}`,
       eyebrow_now: "此刻 · 勾选即生效",
       btn_custom: "+ 自定义",
       now_idle: "勾选需要后台守护的场景",
@@ -49,7 +108,7 @@
       tag_sweep: "清弹窗",
       sc_catch: "会议 / 网课换 PPT 自动截图记笔记",
       tag_catch: "记笔记",
-      sc_voice: "免唤醒词离线语音后台控屏",
+      sc_voice: "离线语音持续监听",
       tag_voice: "语音",
       sc_guard: "投屏防社死 & 忘挂附件安全预警",
       tag_pro_guard: "防社死",
@@ -104,9 +163,9 @@
       tour_1_title: "认识 APUS Reflex Dive",
       tour_1_desc: "右上角圆点实时显示大脑状态；可随时切换中/英/日/韩 4 国语言，点 ? 随时重看本引导。",
       tour_2_title: "一句话或语音直驱",
-      tour_2_desc: "输入任何界面指令或点击左侧麦克风直接说话，随时用 ^Space 快速唤起执行。",
+      tour_2_desc: "先选窗口，再输入目标或按麦克风说一次指令。持续监听可在下方场景列表开启。",
       tour_3_title: "三档安全执行模式",
-      tour_3_desc: "「指路」只画光圈绝不点击；「后台」零抢焦点静默操作；「接管」多步执行且遇付款/删档必红灯刹车。",
+      tour_3_desc: "指路只标出位置。后台不移动光标。接管可多轮执行，前台指针仅在当次授权后可用。",
       tour_4_title: "像清单一样勾选即生效",
       tour_4_desc: "点击圆圈打钩即可开启盯补货、清弹窗、PPT 自动记笔记等常驻场景，再点一下随时停止。",
       tour_4_tip: "小贴士：盯后台 Chrome 时请让窗口露出一角，避免浏览器遮挡休眠停帧。",
@@ -150,7 +209,9 @@
       msg_not_found: "未找到匹配按钮",
       msg_braked: "已触发红灯安全刹车",
       msg_done: (q) => `已完成：${q}`,
-      msg_stopped_all: "已停止全部后台守护",
+      task_control_timeout: "未收到确认，请先核对任务状态，避免重复操作。",
+      cfg_key_change: "服务地址变了。请更换密钥，或在环境变量中同时指定服务地址和密钥。",
+      msg_stopped_all: "已停止任务和后台守护",
       msg_clipping: "正在识别屏幕并收纳...",
       msg_clipped: (app, cat) => `已收纳至 ${app}（${cat}）`,
       msg_pro_only: "该场景为 Pro 专享，点右上角 ⚙ 即可激活",
@@ -168,10 +229,69 @@
       mode_background: "Background",
       mode_drive: "Drive",
       cap_point: "Draws a visual halo only. Never clicks.",
-      cap_background: "Works inside target app. Pointer stays put.",
-      cap_drive: "Multi-step drive with hard Red-Light Safety Brake.",
-      window_all: "Full Screen ▾",
+      cap_background: "Background keeps the pointer still. Submit, pay or delete manually.",
+      cap_drive: "Drive plans each step. Submit, pay or delete manually.",
+      task_stop: "Stop",
+      task_conflict: "Task state changed. Check the latest progress before continuing.",
+      task_listener_active: "Stop continuous listening in the scene list first.",
+      task_window_closed: "The target is no longer visible. Choose a window again.",
+      task_windows_error: "Window list unavailable. Choose a window after reconnecting.",
       window_label: "Target window",
+      task_mode: "Execution mode",
+      task_mouse_active: "Pointer access granted. Keep the target window in front.",
+      task_wait_background: "You can close this panel. The task will continue in the background.",
+      task_blocked: "Blocked",
+      task_budget: "Turn limit",
+      task_cancel: "Cancel",
+      task_cancelled: "Cancelled",
+      task_cancelling: "Cancelling…",
+      task_choose_window: "Choose a visible window first.",
+      task_completed: "Completed",
+      task_recent: "Last task",
+      task_screen_checked: "Screen checked",
+      task_preview: "Preview",
+      task_scrolled: "Scroll position changed",
+      task_changed: "The window changed. Try again once the screen settles.",
+      task_no_change: "The screen did not change. Check the result before trying again.",
+      task_scroll_end: "No further scrolling in this direction. Check the target or reverse direction.",
+      task_permissions: "Check window access rules and macOS Screen Recording and Accessibility permissions.",
+      task_show_window: "Bring the target window to the front and keep it visible.",
+      task_pointer_needed: "This control needs a pointer. Use it manually or grant pointer access in Drive.",
+      task_retry_voice: "Repeat the full command with one action and a clear target.",
+      task_check_service: "Check the window, permissions and model connection, then retry.",
+      task_checking: "Checking risk",
+      task_waiting: "Waiting for the window",
+      task_executing: "Acting",
+      task_exhausted: "Turn limit reached",
+      task_failed: "Task failed",
+      task_fallback: "Use when needed",
+      task_filtered: "Command skipped",
+      task_foreground: "Always foreground",
+      task_hint: "Keep the window in front. Grant access again when resuming.",
+      task_invalid: "No valid task status. Check the connection.",
+      task_listening: "Listening",
+      task_long: "16 turns max",
+      task_observing: "Observing",
+      task_off: "Off",
+      task_pause: "Pause",
+      task_paused: "Paused",
+      task_pausing: "Pausing…",
+      task_planning: "Planning",
+      task_pointer: "Pointer for this run",
+      task_queued: "Queued",
+      task_resume: "Resume",
+      task_resume_window: "Select the original window and mode to resume.",
+      task_resuming: "Resuming…",
+      task_run: "Run",
+      task_running: "Running",
+      task_short: "4 turns max",
+      task_speak: "Speak one command",
+      task_starting: "Starting task…",
+      task_unverified: "Result unverified. Check the window.",
+      task_verifying: "Checking result",
+      task_progress: (turns, max, seconds) => `${turns}/${max} turns · ${seconds}s`,
+      task_evidence: (detail) => `Evidence · ${detail}`,
+      task_refresh_error: (detail) => `Task update failed · ${detail}`,
       eyebrow_now: "Now · Check to Activate",
       btn_custom: "+ Custom",
       now_idle: "Check scenes to guard in background",
@@ -190,7 +310,7 @@
       tag_sweep: "Sweep",
       sc_catch: "Auto-capture meeting slides",
       tag_catch: "Slides",
-      sc_voice: "Hands-free offline voice control",
+      sc_voice: "Continuous offline voice control",
       tag_voice: "Voice",
       sc_guard: "Screen-share & attachment guard",
       tag_pro_guard: "Guard",
@@ -245,9 +365,9 @@
       tour_1_title: "Welcome to APUS Reflex Dive",
       tour_1_desc: "Monitor live brain health, switch between 4 languages anytime, or tap ? to replay this spotlight guide.",
       tour_2_title: "Type or Speak Any Command",
-      tour_2_desc: "Type an instruction or tap the coral mic button to control background windows effortlessly.",
+      tour_2_desc: "Choose a window, then type or tap the mic for one command. Continuous listening is in the scene list.",
       tour_3_title: "Three Safe Execution Modes",
-      tour_3_desc: "Point draws a halo without clicking; Background acts silently with zero cursor move; Drive executes multi-step tasks with hard Red-Light Safety Brake.",
+      tour_3_desc: "Point highlights a target. Background leaves the pointer still. Drive can use the pointer only with permission for this run.",
       tour_4_title: "Check Any Scene to Activate",
       tour_4_desc: "Tap any circle like Apple Reminders to guard restocks, dismiss pop-ups, or capture meeting slides — tap again to stop.",
       tour_4_tip: "Tip: Keep background Chrome windows partially visible so browser occlusion doesn't pause frames.",
@@ -291,7 +411,9 @@
       msg_not_found: "No matching control found",
       msg_braked: "Red-Light Safety Brake engaged",
       msg_done: (q) => `Completed: ${q}`,
-      msg_stopped_all: "Stopped all background guards",
+      task_control_timeout: "No confirmation yet. Check the task before trying again.",
+      cfg_key_change: "The service address changed. Enter a new key or configure both the URL and key in the environment.",
+      msg_stopped_all: "Tasks and background guards stopped",
       msg_clipping: "Scanning screen & clipping...",
       msg_clipped: (app, cat) => `Clipped to ${app} (${cat})`,
       msg_pro_only: "Pro feature — open ⚙ Settings to activate",
@@ -309,10 +431,69 @@
       mode_background: "裏で実行",
       mode_drive: "自動操作",
       cap_point: "光輪で場所を示すだけ。クリックしません。",
-      cap_background: "裏画面で静かに操作。カーソルはそのまま。",
-      cap_drive: "複数ステップ実行。決済・削除は赤信号で停止。",
-      window_all: "全画面 ▾",
+      cap_background: "裏で操作し、ポインタは動かしません。送信・決済・削除は手動です。",
+      cap_drive: "手順を計画して操作します。送信・決済・削除は手動です。",
+      task_stop: "停止",
+      task_conflict: "タスクの状態が変わりました。最新の進捗を確認してください。",
+      task_listener_active: "一覧から常時リスニングを停止してください。",
+      task_window_closed: "対象が見えなくなりました。ウインドウを選び直してください。",
+      task_windows_error: "ウインドウ一覧を取得できません。接続後に選び直してください。",
       window_label: "対象ウィンドウ",
+      task_mode: "実行モード",
+      task_mouse_active: "ポインタの使用を許可済みです。対象を最前面にしてください。",
+      task_wait_background: "パネルを閉じても裏で実行を続けます。",
+      task_blocked: "ブロック",
+      task_budget: "実行回数の上限",
+      task_cancel: "キャンセル",
+      task_cancelled: "キャンセル済み",
+      task_cancelling: "キャンセル中…",
+      task_choose_window: "表示中のウインドウを選択してください。",
+      task_completed: "完了",
+      task_recent: "直前のタスク",
+      task_screen_checked: "画面を確認済み",
+      task_preview: "プレビュー",
+      task_scrolled: "スクロール位置が変わりました",
+      task_changed: "ウインドウが変化しました。画面が安定してから再試行してください。",
+      task_no_change: "画面に変化がありません。再操作の前に結果を確認してください。",
+      task_scroll_end: "これ以上スクロールできません。方向を変えるか、対象の位置を確認してください。",
+      task_permissions: "ウインドウのアクセス設定と macOS の画面収録・アクセシビリティ権限を確認してください。",
+      task_show_window: "対象のウインドウを最前面に移動してください。",
+      task_pointer_needed: "裏では操作できません。手動で操作するか、自動操作でポインタを許可してください。",
+      task_retry_voice: "操作と対象を明確にして、もう一度話してください。",
+      task_check_service: "ウインドウ、権限、モデルへの接続を確認して再試行してください。",
+      task_checking: "操作のリスクを確認中",
+      task_waiting: "ウインドウの変化を待機中",
+      task_executing: "操作中",
+      task_exhausted: "上限に到達",
+      task_failed: "実行失敗",
+      task_fallback: "必要な場合のみ",
+      task_filtered: "指示を実行せず停止",
+      task_foreground: "常に前面で使用",
+      task_hint: "対象を最前面にしてください。再開時には再度許可が必要です。",
+      task_invalid: "状態を取得できません。接続を確認してください。",
+      task_listening: "音声認識中",
+      task_long: "最大16回",
+      task_observing: "確認中",
+      task_off: "使用しない",
+      task_pause: "一時停止",
+      task_paused: "一時停止中",
+      task_pausing: "停止処理中…",
+      task_planning: "計画中",
+      task_pointer: "今回のポインタ操作",
+      task_queued: "実行待ち",
+      task_resume: "再開",
+      task_resume_window: "元のウインドウとモードを選択して再開してください。",
+      task_resuming: "再開中…",
+      task_run: "実行",
+      task_running: "実行中",
+      task_short: "最大4回",
+      task_speak: "音声で一度だけ指示",
+      task_starting: "開始中…",
+      task_unverified: "結果は未確認です。ウインドウを確認してください。",
+      task_verifying: "結果を検証中",
+      task_progress: (turns, max, seconds) => `${turns}/${max}回 · ${seconds}秒`,
+      task_evidence: (detail) => `確認内容 · ${detail}`,
+      task_refresh_error: (detail) => `更新できません · ${detail}`,
       eyebrow_now: "現在 · チェックで即時オン",
       btn_custom: "+ カスタム",
       now_idle: "常駐させるシーンをチェック",
@@ -331,7 +512,7 @@
       tag_sweep: "広告",
       sc_catch: "会議・講義スライドを自動記録",
       tag_catch: "ノート",
-      sc_voice: "呼出不要のオフライン音声操作",
+      sc_voice: "オフライン音声の常時リスニング",
       tag_voice: "音声",
       sc_guard: "画面共有の誤表示・添付忘れ警告",
       tag_pro_guard: "誤爆防止",
@@ -386,9 +567,9 @@
       tour_1_title: "APUS Reflex Dive へようこそ",
       tour_1_desc: "右上でモデル状態の確認、4言語切替、? ボタンでいつでもこのガイドを再表示できます。",
       tour_2_title: "テキスト・音声コマンドバー",
-      tour_2_desc: "やりたい操作を入力するかマイクを押すだけで、裏画面のアプリを即座に操作します。",
+      tour_2_desc: "ウインドウを選び、文字かマイクで一度だけ指示します。常時リスニングは下の一覧で設定できます。",
       tour_3_title: "3つの安全実行モード",
-      tour_3_desc: "「指し示す」はクリックせず光輪案内、「裏で実行」はカーソルを動かさず操作、「自動操作」は決済・削除を赤信号で停止。",
+      tour_3_desc: "「指し示す」は位置を表示し、「裏で実行」はポインタを動かしません。「自動操作」では実行ごとにポインタの使用を許可できます。",
       tour_4_title: "チェックを入れるだけで即時常駐",
       tour_4_desc: "在庫監視・広告消去・スライド自動ノートをチェック一つで開始、再タップで停止できます。",
       tour_4_tip: "ヒント：Chrome 監視時は窓が100%隠れないようにすると安定します。",
@@ -432,7 +613,9 @@
       msg_not_found: "該当ボタンが見つかりません",
       msg_braked: "赤信号安全ブレーキが作動しました",
       msg_done: (q) => `完了：${q}`,
-      msg_stopped_all: "すべての監視を停止しました",
+      task_control_timeout: "応答がありません。再操作の前にタスクの状態を確認してください。",
+      cfg_key_change: "接続先が変わりました。新しいキーを入力するか、環境変数で URL とキーを両方指定してください。",
+      msg_stopped_all: "タスクと監視を停止しました",
       msg_clipping: "画面を解析して保存中...",
       msg_clipped: (app, cat) => `${app} に保存（${cat}）`,
       msg_pro_only: "Pro 限定機能です。右上の ⚙ から有効化できます",
@@ -450,10 +633,69 @@
       mode_background: "백그라운드",
       mode_drive: "자동 실행",
       cap_point: "화면 위에 링으로 안내만 합니다. 클릭하지 않습니다.",
-      cap_background: "백그라운드 창에서 조용히 실행. 커서는 그대로 유지.",
-      cap_drive: "다단계 자동 실행. 결제·삭제 시 즉시 빨간불 차단.",
-      window_all: "전체 화면 ▾",
+      cap_background: "커서를 옮기지 않고 실행합니다. 제출·결제·삭제는 직접 해주세요.",
+      cap_drive: "단계별로 계획해 실행합니다. 제출·결제·삭제는 직접 해주세요.",
+      task_stop: "중지",
+      task_conflict: "작업 상태가 변경되었습니다. 최신 진행 상황을 확인하세요.",
+      task_listener_active: "목록에서 지속 듣기를 먼저 중지하세요.",
+      task_window_closed: "대상 창이 보이지 않습니다. 다시 선택하세요.",
+      task_windows_error: "창 목록을 읽을 수 없습니다. 다시 연결한 후 창을 선택하세요.",
       window_label: "대상 창",
+      task_mode: "실행 모드",
+      task_mouse_active: "커서 사용을 허용했습니다. 대상 창을 맨 앞에 두세요.",
+      task_wait_background: "패널을 닫아도 작업이 백그라운드에서 계속됩니다.",
+      task_blocked: "차단됨",
+      task_budget: "최대 실행 횟수",
+      task_cancel: "취소",
+      task_cancelled: "취소됨",
+      task_cancelling: "취소 중…",
+      task_choose_window: "보이는 창을 먼저 선택하세요.",
+      task_completed: "완료",
+      task_recent: "최근 작업",
+      task_screen_checked: "화면 확인됨",
+      task_preview: "미리보기",
+      task_scrolled: "스크롤 위치가 변경되었습니다",
+      task_changed: "창이 변경되었습니다. 화면이 안정되면 다시 시도하세요.",
+      task_no_change: "화면에 변화가 없습니다. 다시 실행하기 전에 결과를 확인하세요.",
+      task_scroll_end: "더 이상 스크롤할 수 없습니다. 방향을 바꾸거나 대상 위치를 확인하세요.",
+      task_permissions: "창 접근 설정과 macOS 화면 기록 및 손쉬운 사용 권한을 확인하세요.",
+      task_show_window: "대상 창을 맨 앞으로 가져와 가리지 않도록 하세요.",
+      task_pointer_needed: "백그라운드에서 조작할 수 없습니다. 직접 조작하거나 자동 실행에서 커서 사용을 허용하세요.",
+      task_retry_voice: "작업과 대상을 명확히 하여 명령을 다시 말하세요.",
+      task_check_service: "대상 창, 권한, 모델 연결을 확인한 후 다시 시도하세요.",
+      task_checking: "작업 위험 확인 중",
+      task_waiting: "창 변경 대기 중",
+      task_executing: "조작 중",
+      task_exhausted: "실행 한도 도달",
+      task_failed: "작업 실패",
+      task_fallback: "필요할 때 사용",
+      task_filtered: "명령을 건너뜀",
+      task_foreground: "항상 전면 사용",
+      task_hint: "대상 창을 맨 앞에 두세요. 재개하려면 다시 허용하세요.",
+      task_invalid: "상태를 가져오지 못했습니다. 연결을 확인하세요.",
+      task_listening: "음성 인식 중",
+      task_long: "최대 16회",
+      task_observing: "관찰 중",
+      task_off: "사용 안 함",
+      task_pause: "일시 정지",
+      task_paused: "일시 정지됨",
+      task_pausing: "일시 정지 중…",
+      task_planning: "계획 중",
+      task_pointer: "이번 실행의 커서 권한",
+      task_queued: "대기 중",
+      task_resume: "재개",
+      task_resume_window: "원래 창과 실행 모드를 선택한 후 재개하세요.",
+      task_resuming: "재개 중…",
+      task_run: "실행",
+      task_running: "실행 중",
+      task_short: "최대 4회",
+      task_speak: "음성 명령 한 번",
+      task_starting: "작업 시작 중…",
+      task_unverified: "결과가 확인되지 않았습니다. 창을 확인하세요.",
+      task_verifying: "결과 확인 중",
+      task_progress: (turns, max, seconds) => `${turns}/${max}회 · ${seconds}초`,
+      task_evidence: (detail) => `확인 근거 · ${detail}`,
+      task_refresh_error: (detail) => `상태 갱신 실패 · ${detail}`,
       eyebrow_now: "지금 · 체크하면 즉시 실행",
       btn_custom: "+ 추가",
       now_idle: "백그라운드에서 지킬 장면을 체크하세요",
@@ -472,7 +714,7 @@
       tag_sweep: "광고제거",
       sc_catch: "강의·회의 슬라이드 전환 자동 노트 저장",
       tag_catch: "슬라이드",
-      sc_voice: "오프라인 음성 백그라운드 제어",
+      sc_voice: "오프라인 음성 지속 듣기",
       tag_voice: "음성",
       sc_guard: "화면 공유 보호·첨부 누락 경고",
       tag_pro_guard: "보호",
@@ -527,9 +769,9 @@
       tour_1_title: "APUS Reflex Dive 시작하기",
       tour_1_desc: "상단에서 연결 상태를 확인하고 4개 언어 전환 및 ? 버튼으로 언제든 가이드를 다시 볼 수 있습니다.",
       tour_2_title: "텍스트·음성 명령 캡슐",
-      tour_2_desc: "원하는 작업을 입력하거나 마이크 버튼을 눌러 백그라운드 앱을 바로 제어하세요.",
+      tour_2_desc: "창을 고른 후 지시를 입력하거나 마이크를 눌러 한 번 말하세요. 지속 듣기는 아래 목록에서 켤 수 있습니다.",
       tour_3_title: "3가지 안전 실행 모드",
-      tour_3_desc: "'안내'는 클릭 없이 링 표시, '백그라운드'는 커서 이동 없이 실행, '자동 실행'은 결제·삭제 시 빨간불 차단.",
+      tour_3_desc: "안내는 위치만 표시하고 백그라운드는 커서를 옮기지 않습니다. 자동 실행의 커서 권한은 한 번만 적용됩니다.",
       tour_4_title: "체크 한 번으로 즉시 상주 감시",
       tour_4_desc: "재입고 알림·광고 닫기·슬라이드 자동 노트를 체크박스처럼 켜고 끌 수 있습니다.",
       tour_4_tip: "팁: 백그라운드 Chrome 감시 시 창이 100% 가려지지 않게 두세요.",
@@ -573,7 +815,9 @@
       msg_not_found: "일치하는 버튼을 찾지 못했습니다",
       msg_braked: "빨간불 안전 브레이크로 차단됨",
       msg_done: (q) => `완료: ${q}`,
-      msg_stopped_all: "모든 백그라운드 감시를 중지했습니다",
+      task_control_timeout: "응답이 없습니다. 다시 실행하기 전에 작업 상태를 확인하세요.",
+      cfg_key_change: "서비스 주소가 변경되었습니다. 새 키를 입력하거나 환경 변수에 주소와 키를 함께 설정하세요.",
+      msg_stopped_all: "작업과 백그라운드 감시를 중지했습니다",
       msg_clipping: "화면 분석 및 저장 중...",
       msg_clipped: (app, cat) => `${app}에 저장됨 (${cat})`,
       msg_pro_only: "Pro 전용 기능입니다. 오른쪽 상단 ⚙에서 활성화하세요",
@@ -602,10 +846,6 @@
     });
     $("quickInput").placeholder = t("input_placeholder");
     $("inpCustomWatch").placeholder = t("custom_watch_ph");
-    const winSel = $("selTargetWindow");
-    if (winSel && winSel.options.length > 0 && winSel.options[0].value === "") {
-      winSel.options[0].textContent = t("window_all");
-    }
     setExecMode(execMode);
     if (state) {
       renderStatus(state);
@@ -642,15 +882,37 @@
   async function api(path, options = {}) {
     const headers = { Accept: "application/json", ...(options.headers || {}) };
     if (TOKEN) headers["X-ReflexDive-Token"] = TOKEN;
+    if (path.startsWith("/api/tasks") || options.body?.action === "stop_all") {
+      options.signal = globalThis.AbortSignal?.timeout?.(10000);
+    }
     if (options.body && typeof options.body !== "string") {
       headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(options.body);
     }
     const resp = await fetch(path, { ...options, headers });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    if (!resp.ok) {
+      const error = new Error(data.error || `HTTP ${resp.status}`);
+      error.status = resp.status;
+      throw error;
+    }
     return data;
   }
+
+  let taskBusy = false;
+  const taskPanel = window.mountTaskPanel({
+    $, api, t,
+    onConflict: () => loadAll(false),
+    onActivity(busy) {
+      if (taskBusy === busy) return;
+      taskBusy = busy;
+      $("stopAllBtn").hidden = !busy && Object.keys(state?.active || {}).length === 0;
+      document.querySelectorAll(".scene-row[data-scene]").forEach(row => {
+        if (row.dataset.scene === "voice") row.disabled = busy && !state?.active?.voice;
+      });
+      if (state) renderHealth();
+    },
+  });
 
   function showLatest(text, level = "green", timeText = "") {
     const strip = $("latestStrip");
@@ -678,10 +940,16 @@
   /* View Switching */
   function showView(view) {
     const isSettings = view === "settings";
+    if (isSettings && $("taskPointer").value !== "off") taskPanel.targetChanged();
     $("appShell").dataset.view = isSettings ? "settings" : "home";
     $("viewHome").hidden = isSettings;
     $("viewSettings").hidden = !isSettings;
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) loadAll(false);
+    else if ($("taskPointer").value !== "off") taskPanel.targetChanged();
+  });
 
   $("btnOpenSettings").addEventListener("click", () => showView("settings"));
   $("btnBackHome").addEventListener("click", () => showView("home"));
@@ -693,16 +961,27 @@
   function setExecMode(mode) {
     if (!(mode in MODE_IDX)) return;
     execMode = mode;
+    taskPanel.setMode(mode);
     $("appShell").dataset.mode = mode;
     $("modeThumb").style.transform = `translateX(${MODE_IDX[mode] * 100}%)`;
     $("modeCaption").textContent = t(`cap_${mode}`);
     document.querySelectorAll("[data-exec-mode]").forEach((b) => {
       b.setAttribute("aria-checked", String(b.dataset.execMode === mode));
+      b.tabIndex = b.dataset.execMode === mode ? 0 : -1;
     });
   }
 
-  document.querySelectorAll("[data-exec-mode]").forEach((b) => {
-    b.addEventListener("click", () => setExecMode(b.dataset.execMode));
+  const modes = Array.from(document.querySelectorAll("[data-exec-mode]"));
+  modes.forEach((button, i) => {
+    button.addEventListener("click", () => setExecMode(button.dataset.execMode));
+    button.addEventListener("keydown", (event) => {
+      const delta = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+      if (!delta) return;
+      event.preventDefault();
+      const next = modes[(i + delta + modes.length) % modes.length];
+      setExecMode(next.dataset.execMode);
+      next.focus();
+    });
   });
 
   /* Keyboard Shortcuts */
@@ -749,8 +1028,9 @@
 
   function renderChecklist(active) {
     const activeMap = active || {};
+    taskPanel.setListening(Boolean(activeMap.voice));
     const activeCount = Object.keys(activeMap).length;
-    $("stopAllBtn").hidden = activeCount === 0;
+    $("stopAllBtn").hidden = !taskBusy && activeCount === 0;
     $("nowTitle").textContent = activeCount > 0 ? t("now_running", activeCount) : t("now_idle");
 
     document.querySelectorAll(".scene-row[data-scene]").forEach((row) => {
@@ -759,7 +1039,8 @@
       const procKey = SCENE_ACTIVE_KEY[id];
       const isOn = Boolean(procKey && activeMap[procKey]);
       row.setAttribute("aria-checked", String(isOn));
-      if (tag) tag.textContent = isOn ? t("tag_active") : t(`tag_${id}`);
+      if (id === "voice") row.disabled = taskBusy && !isOn;
+      if (tag) tag.textContent = isOn ? t(id === "voice" ? "task_stop" : "tag_active") : t(`tag_${id}`);
     });
 
     const customUl = $("homeYamlList");
@@ -776,11 +1057,16 @@
         li.querySelector(".scene-text").textContent = rec.title;
         li.querySelector(".scene-tag").textContent = isOn ? t("tag_active") : t("tag_custom");
         li.querySelector("button").addEventListener("click", async () => {
-          await api("/api/action", {
-            method: "POST",
-            body: { action: "run_recipe", recipe_id: rec.id, window: selectedWindow },
-          });
-          loadAll(false);
+          if (!isOn && !rec.window && !taskPanel.requireTarget()) return;
+          const body = isOn
+            ? { action: "stop_recipe", name: `recipe:${rec.id}` }
+            : { action: "run_recipe", recipe_id: rec.id, window: selectedWindow };
+          try {
+            await api("/api/action", { method: "POST", body });
+            loadAll(false);
+          } catch (err) {
+            showLatest(err.message, "amber");
+          }
         });
         customUl.appendChild(li);
       });
@@ -857,45 +1143,57 @@
 
   function renderWindows(windows) {
     const sel = $("selTargetWindow");
-    const prev = selectedWindow;
-    sel.innerHTML = `<option value="">${t("window_all")}</option>`;
-    (windows || []).forEach((w) => {
-      const opt = document.createElement("option");
-      opt.value = String(w.window_id);
-      opt.textContent = `${w.app_name} ▾`;
-      sel.appendChild(opt);
-    });
-    if (Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+    const previous = sel.selectedOptions[0];
+    const available = Array.isArray(windows);
+    const choices = (available ? windows : []).filter(w => Number.isSafeInteger(w.window_id) && w.window_id > 0);
+    const names = choices.map(w => [w.app_name, w.title, "#" + w.window_id].filter(Boolean).join(" · "));
+    const unchanged = sel.options.length === choices.length + 1 && choices.every((w, i) =>
+      sel.options[i + 1].value === String(w.window_id) && sel.options[i + 1].textContent === names[i]
+    );
+    if (!unchanged) {
+      sel.options.length = 1;
+      choices.forEach((w, i) => sel.appendChild(new Option(names[i], String(w.window_id))));
+    }
+    sel.value = selectedWindow;
+    if (!available || sel.selectedIndex < 0) {
+      selectedWindow = sel.value = "";
+      taskPanel.targetChanged(available ? "task_window_closed" : "task_windows_error");
+    } else if (selectedWindow && previous?.value === selectedWindow &&
+               previous.textContent !== sel.selectedOptions[0].textContent) {
+      taskPanel.targetChanged();
+    }
+    sel.title = sel.selectedOptions[0]?.textContent || "";
   }
 
   $("selTargetWindow").addEventListener("change", (e) => {
     selectedWindow = e.target.value;
+    e.target.title = e.target.selectedOptions[0]?.textContent || "";
+    taskPanel.targetChanged();
   });
 
-  function renderStatus(data) {
-    state = data;
-    const cfg = data.config;
-    const h = data.health;
-    const active = data.active || {};
-    const activeCount = Object.keys(active).length;
-
-    $("versionLabel").textContent = `v${data.version}`;
-    recommendedMlx = data.hardware.recommended_model || recommendedMlx;
-
+  function renderHealth() {
+    const activeCount = Object.keys(state.active || {}).length + Number(taskBusy);
     const dot = $("healthDot");
     const txt = $("healthText");
     if (activeCount > 0) {
       dot.dataset.state = "running";
       txt.textContent = t("status_running", activeCount);
-    } else if (h.ok) {
+    } else if (state.health.ok) {
       dot.dataset.state = "ok";
       txt.textContent = t("status_ready");
     } else {
       dot.dataset.state = "offline";
       txt.textContent = t("status_offline");
     }
+  }
 
-    $("btnVoiceToggle").setAttribute("aria-pressed", String(Boolean(active.voice)));
+  function renderStatus(data) {
+    state = data;
+    const cfg = data.config;
+    const active = data.active || {};
+    $("versionLabel").textContent = `v${data.version}`;
+    recommendedMlx = data.hardware.recommended_model || recommendedMlx;
+    renderHealth();
     $("btnBridgeToggle").setAttribute("aria-pressed", String(Boolean(active.bridge)));
     $("btnBridgeToggle").textContent = active.bridge ? t("btn_bridge_stop") : t("btn_bridge");
 
@@ -922,17 +1220,30 @@
     renderChecklist(active);
   }
 
+  let loadVersion = 0;
   async function loadAll(refresh = false) {
+    const request = ++loadVersion;
+    const requestedTask = taskPanel.version;
     try {
       const [st, winData, recData] = await Promise.all([
         api(`/api/status?refresh=${refresh ? "1" : "0"}`),
-        api("/api/windows"),
+        api("/api/windows").catch(() => null),
         api("/api/recipes").catch(() => ({ recipes: [] })),
       ]);
+      if (request !== loadVersion) return;
       communityRecipes = recData.recipes || [];
       renderStatus(st);
-      renderWindows(winData.windows || []);
+      renderWindows(winData?.windows);
+      if (taskPanel.restore(st.current_task, requestedTask)) {
+        const current = st.current_task;
+        if (current.mode === "drive" || current.mode === "background") setExecMode(current.mode);
+        selectedWindow = String(current.window_id || "");
+        renderWindows(winData?.windows);
+        if (selectedWindow) taskPanel.targetChanged();
+      }
     } catch (_e) {
+      if (request !== loadVersion) return;
+      renderWindows(null);
       $("healthDot").dataset.state = "offline";
       $("healthText").textContent = t("status_disconnected");
     }
@@ -943,6 +1254,14 @@
     row.addEventListener("click", async () => {
       const id = row.dataset.scene;
       try {
+        // Stopping by name must work after a window closes, without toggling a new process on.
+        const name = SCENE_ACTIVE_KEY[id];
+        if (state?.active?.[name]) {
+          await api("/api/action", { method: "POST", body: { action: "stop_recipe", name } });
+          return loadAll(false);
+        }
+        const target = taskPanel.requireTarget();
+        if (!target) return;
         if (id === "watch_restock") {
           await api("/api/action", {
             method: "POST",
@@ -950,7 +1269,7 @@
               action: "watch_toggle",
               key: "watch:restock",
               label: t("tag_watch_restock"),
-              window: selectedWindow,
+              window: target,
               until: "页面出现有货、现货、加入购物车、立即购买或 In Stock",
               then: "点击加入购物车",
               speak: true,
@@ -963,23 +1282,24 @@
               action: "watch_toggle",
               key: "watch:build",
               label: t("tag_watch_build"),
-              window: selectedWindow,
+              window: target,
               until: "出现 Build Passed、All tests passed、下载完成、100% 或 Ready",
               speak: true,
             },
           });
         } else if (id === "sweep") {
-          await api("/api/action", { method: "POST", body: { action: "sweep_toggle", window: selectedWindow } });
+          await api("/api/action", { method: "POST", body: { action: "sweep_toggle", window: target } });
         } else if (id === "catch") {
-          await api("/api/action", { method: "POST", body: { action: "catch_toggle", window: selectedWindow } });
+          await api("/api/action", { method: "POST", body: { action: "catch_toggle", window: target } });
         } else if (id === "voice") {
-          if (state && state.permissions && state.permissions.voice_runtime === false) {
+          if (taskBusy) return;
+          if (state?.permissions?.voice_runtime === false) {
             showLatest(t("voice_need_install"), "amber");
             showView("settings");
             if ($("permDisclosure")) $("permDisclosure").open = true;
             return;
           }
-          await api("/api/action", { method: "POST", body: { action: "voice_toggle", window: selectedWindow } });
+          await api("/api/action", { method: "POST", body: { action: "voice_toggle", window: target } });
         }
         loadAll(false);
       } catch (err) {
@@ -1000,11 +1320,18 @@
       $("inpCustomWatch").focus();
       return;
     }
+    const target = taskPanel.requireTarget();
+    if (!target) return;
     const key = `watch:custom_${Date.now().toString(36).slice(-4)}`;
-    await api("/api/action", {
-      method: "POST",
-      body: { action: "watch_toggle", key, label: cond.slice(0, 22), window: selectedWindow, until: cond, speak: true },
-    });
+    try {
+      await api("/api/action", {
+        method: "POST",
+        body: { action: "watch_toggle", key, label: cond.slice(0, 22), window: target, until: cond, speak: true },
+      });
+    } catch (err) {
+      showLatest(err.message, "amber");
+      return;
+    }
     $("inpCustomWatch").value = "";
     $("quickAddRow").hidden = true;
     loadAll(false);
@@ -1016,21 +1343,18 @@
       $("quickInput").focus();
       return;
     }
-    showLatest(execMode === "point" ? t("msg_pointing") : t("msg_running"), "amber");
+    if (execMode !== "point") {
+      showLatest("");
+      return taskPanel.start({ goal: q });
+    }
+    const target = taskPanel.requireTarget();
+    if (!target) return;
+    showLatest(t("msg_pointing"), "amber");
     try {
-      const body =
-        execMode === "point"
-          ? { action: "point", query: q, window: selectedWindow }
-          : { action: "do", goal: q, window: selectedWindow };
+      const body = { action: "point", query: q, window: target };
       const res = await api("/api/action", { method: "POST", body });
       const sec = res.ms != null ? `${(res.ms / 1000).toFixed(1)}s` : "";
-      if (execMode === "point") {
-        showLatest(res.found ? t("msg_pointed", res.label) : t("msg_not_found"), res.found ? "green" : "amber", sec);
-      } else if (res.stopped_by_safety) {
-        showLatest(t("msg_braked"), "red", sec);
-      } else {
-        showLatest(res.completed ? t("msg_done", q) : res.notes || "", res.completed ? "green" : "amber", sec);
-      }
+      showLatest(res.found ? t("msg_pointed", res.label) : t("msg_not_found"), res.found ? "green" : "amber", sec);
       loadAll(false);
     } catch (err) {
       showLatest(err.message, "red");
@@ -1039,7 +1363,7 @@
 
   $("btnRunCapsule").addEventListener("click", runCapsule);
   $("quickInput").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.isComposing && !e.repeat) {
       e.preventDefault();
       runCapsule();
     }
@@ -1057,14 +1381,19 @@
       if ($("permDisclosure")) $("permDisclosure").open = true;
       return;
     }
-    await api("/api/action", { method: "POST", body: { action: "voice_toggle", window: selectedWindow } });
-    loadAll(false);
+    showLatest("");
+    await taskPanel.start({ voice: true });
   });
 
   $("stopAllBtn").addEventListener("click", async () => {
-    await api("/api/action", { method: "POST", body: { action: "stop_all" } });
-    showLatest(t("msg_stopped_all"), "green");
-    loadAll(false);
+    try {
+      await api("/api/action", { method: "POST", body: { action: "stop_all" } });
+      taskPanel.stoppedAll();
+      showLatest(t("msg_stopped_all"), "green");
+    } catch (err) {
+      showLatest(err.name === "TimeoutError" ? t("task_control_timeout") : err.message, "red");
+    }
+    await loadAll(false);
   });
 
   $("rngRisk").addEventListener("input", (e) => {
@@ -1090,7 +1419,14 @@
       patch.reflex_model = $("inpRemoteModel").value.trim() || meta.model;
       patch.api_key = val ? val : "__KEEP__";
     }
-    const res = await api("/api/config", { method: "POST", body: patch });
+    let res;
+    try {
+      res = await api("/api/config", { method: "POST", body: patch });
+    } catch (err) {
+      $("configFeedback").textContent = /Changing .* origin|Pair the environment API key/.test(err.message)
+        ? t("cfg_key_change") : err.message;
+      return;
+    }
     if (res.status) renderStatus(res.status);
     flashButton($("btnSaveConfig"), t("btn_saved"));
     $("configFeedback").textContent = res.status && res.status.health.ok ? t("msg_connected") : t("msg_saved");
