@@ -10,6 +10,7 @@ import os
 import sys
 import time
 import wave
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -125,11 +126,17 @@ def record_utterance_vad(
     silence_seconds: float = 0.75,
     max_seconds: float = 12.0,
     wait_timeout: float = 20.0,
+    cancelled: Callable[[], bool] = lambda: False,
+    on_speech_start: Callable[[], None] | None = None,
 ) -> bytes | None:
     """Listen to the default microphone and return 16 kHz int16 PCM for one spoken utterance.
 
     Automatically waits for speech onset and ends cleanly after `silence_seconds` of quiet.
+    Cancellation closes the stream and discards partial audio. The optional onset
+    callback runs once at the first above-threshold block, before transcription.
     """
+    if cancelled():
+        return None
     try:
         import numpy as np
         import sounddevice as sd
@@ -145,8 +152,12 @@ def record_utterance_vad(
     speech_started_at = 0.0
     last_voice_at = 0.0
 
+    if cancelled():
+        return None
     with sd.InputStream(samplerate=sample_rate, channels=1, dtype="float32", blocksize=block_size) as stream:
         while True:
+            if cancelled():
+                return None
             now = time.monotonic()
             if not speaking and now - started_at > wait_timeout:
                 return None
@@ -154,12 +165,16 @@ def record_utterance_vad(
                 break
 
             data, _overflow = stream.read(block_size)
+            if cancelled():
+                return None
             rms = float(np.sqrt(np.mean(np.square(data))))
             if not speaking:
                 pre_roll.append(data.copy())
                 if len(pre_roll) > 6:  # 300ms pre-roll
                     pre_roll.pop(0)
                 if rms >= energy_threshold:
+                    if on_speech_start:
+                        on_speech_start()
                     speaking = True
                     speech_started_at = now
                     last_voice_at = now
@@ -171,7 +186,7 @@ def record_utterance_vad(
                 elif now - last_voice_at >= silence_seconds:
                     break
 
-    if not chunks:
+    if cancelled() or not chunks:
         return None
     audio = np.concatenate(chunks, axis=0).reshape(-1)
     audio = np.clip(audio, -1.0, 1.0)

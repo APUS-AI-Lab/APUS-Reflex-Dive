@@ -27,6 +27,7 @@ from uuid import uuid4
 
 from PIL import Image, ImageDraw, ImageFont
 
+from ..config import provider_env_key
 from ..types import Candidate, CapturedFrame
 
 MAX_CHOICE_OPTIONS = 255
@@ -243,28 +244,13 @@ class ReflexClient:
         self.prefix = parts.path.rstrip("/")
         self.model = model
         self.protocol = detect_remote_protocol(self.base_url, self.model, protocol)
-        self.api_key = (api_key or "").strip() or self._env_key_for_protocol(self.protocol)
+        self.api_key = (api_key or "").strip() or provider_env_key(self.protocol, self.base_url, os.environ)
         self.timeout = timeout
         self.max_edge = max_edge
         self.jpeg_quality = jpeg_quality
         self.draw_som_tags = draw_som_tags
         self._supports_cache_salt = True
         self._local = threading.local()
-
-    @staticmethod
-    def _env_key_for_protocol(protocol: str) -> str | None:
-        env_map = {
-            "typesafe": ("TYPESAFE_API_KEY",),
-            "google": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
-            "openai": ("OPENAI_API_KEY",),
-            "openrouter": ("OPENROUTER_API_KEY",),
-            "apus": ("REFLEXDIVE_API_KEY", "APUS_API_KEY", "APUS_REFLEX_API_KEY"),
-        }
-        for name in env_map.get(protocol, ()):
-            val = (os.environ.get(name) or "").strip()
-            if val:
-                return val
-        return None
 
     def _connect(self) -> http.client.HTTPConnection:
         conn = getattr(self._local, "conn", None)
@@ -789,7 +775,8 @@ class ReflexClient:
                     "click_ui": "Click, press, open, toggle, pause, play, skip, archive, or close a UI element.",
                     "point_only": "Just show or highlight where a button/setting is without clicking it.",
                     "dismiss_popup": "Dismiss an annoying popup, modal, cookie banner, or ad.",
-                    "watch_screen": "Watch the window until a condition appears.",
+                    "drive_ui": "Actively navigate, scroll, find, type or perform several UI actions. Include instructions to stop when a result is visible.",
+                    "watch_screen": "Passively wait for a condition or alert the user. No scrolling or other UI actions requested.",
                     "capture_slide": "Save or capture the current slide/screen into notes.",
                     "ignore": "Not an assistant command or background speech.",
                 },

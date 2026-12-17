@@ -10,15 +10,24 @@ Pure PyObjC AppKit accessory app (zero Electron, zero Dock clutter, <45 MB RAM):
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from .. import __version__
 from ..audio.stt import find_local_model_dir
 from ..client.mlx_local import detect_apple_silicon_profile
-from ..config import DEFAULT_CONFIG_PATH, load_config, save_config
+from ..config import (
+    config_path,
+    display_endpoint,
+    load_config,
+    load_stored_config,
+    save_config,
+    write_default_config,
+)
 from ..engine.loop import make_client
 from ..mac.ax import is_trusted as ax_is_trusted
 from ..mac.capture import list_windows, screen_recording_granted
@@ -56,7 +65,8 @@ def _prompt_fields(
         lbl.setAlignment_(AppKit.NSTextAlignmentRight)
         container.addSubview_(lbl)
 
-        inp = AppKit.NSTextField.alloc().initWithFrame_(Foundation.NSMakeRect(112, y, 264, 24))
+        field_type = AppKit.NSSecureTextField if label_text == "API Key:" else AppKit.NSTextField
+        inp = field_type.alloc().initWithFrame_(Foundation.NSMakeRect(112, y, 264, 24))
         inp.setStringValue_(default_val)
         container.addSubview_(inp)
         inputs.append(inp)
@@ -84,15 +94,29 @@ def _install_cli_symlink() -> str:
     local_bin = Path.home() / ".local" / "bin"
     local_bin.mkdir(parents=True, exist_ok=True)
     target = local_bin / "rdive"
-    rdive_bin = Path(sys.executable).resolve().parent / "rdive"
-    if not rdive_bin.is_file():
-        wrapper = f'#!/usr/bin/env bash\nexec {sys.executable!r} -m reflexdive "$@"\n'
-        target.write_text(wrapper, encoding="utf-8")
-        target.chmod(0o755)
+    # The venv interpreter is commonly a symlink to a shared Python. Its
+    # neighboring console script belongs to the venv, not the shared runtime.
+    python = Path(sys.executable).absolute()
+    rdive_bin = python.with_name("rdive")
+    if target == rdive_bin and target.is_file():
         return str(target)
-    if target.exists() or target.is_symlink():
-        target.unlink()
-    target.symlink_to(rdive_bin)
+    if target.is_symlink():
+        if target.readlink().name != "rdive":
+            raise FileExistsError(f"Refusing to replace an unrelated link at {target}")
+    elif target.exists():
+        raise FileExistsError(f"Refusing to replace an existing file at {target}")
+
+    # Stage both variants privately. Writing through a stale symlink could
+    # otherwise overwrite a different environment's executable.
+    with tempfile.TemporaryDirectory(dir=local_bin, prefix=".rdive-") as directory:
+        pending = Path(directory) / "rdive"
+        if rdive_bin.is_file():
+            pending.symlink_to(rdive_bin)
+        else:
+            wrapper = f'#!/bin/sh\nexec {shlex.quote(str(python))} -m reflexdive "$@"\n'
+            pending.write_text(wrapper, encoding="utf-8")
+            pending.chmod(0o755)
+        pending.replace(target)
     return str(target)
 
 
@@ -192,15 +216,15 @@ def run_menubar_app() -> int:
 
         @objc.IBAction
         def useRemote_(self, _sender: Any) -> None:
-            cfg = load_config()
+            cfg = load_stored_config()
             cfg.backend = "remote"
             save_config(cfg)
             self.refreshStatus()
-            notify_macos("APUS Reflex Dive", f"Switched to Remote: {cfg.reflex_url}")
+            notify_macos("APUS Reflex Dive", f"Switched to Remote: {display_endpoint(cfg.reflex_url)}")
 
         @objc.IBAction
         def useMLX_(self, _sender: Any) -> None:
-            cfg = load_config()
+            cfg = load_stored_config()
             cfg.backend = "mlx"
             save_config(cfg)
             self.refreshStatus()
@@ -208,7 +232,7 @@ def run_menubar_app() -> int:
 
         @objc.IBAction
         def useAuto_(self, _sender: Any) -> None:
-            cfg = load_config()
+            cfg = load_stored_config()
             cfg.backend = "auto"
             save_config(cfg)
             self.refreshStatus()
@@ -216,7 +240,7 @@ def run_menubar_app() -> int:
 
         @objc.IBAction
         def configureRemote_(self, _sender: Any) -> None:
-            cfg = load_config()
+            cfg = load_stored_config()
             vals = _prompt_fields(
                 "Configure Remote APUS-Reflex Endpoint",
                 "Enter your remote vLLM / RunPod / SSH tunnel endpoint.",
@@ -237,12 +261,12 @@ def run_menubar_app() -> int:
             ok, models, ms = make_client(cfg).health()
             _show_info(
                 "Remote Endpoint Saved",
-                f"URL: {cfg.reflex_url}\nStatus: {'Connected (' + f'{ms:.0f} ms, models={models})' if ok else 'Saved (currently unreachable)'}",
+                f"URL: {display_endpoint(cfg.reflex_url)}\nStatus: {'Connected (' + f'{ms:.0f} ms, models={models})' if ok else 'Saved (currently unreachable)'}",
             )
 
         @objc.IBAction
         def configureMLX_(self, _sender: Any) -> None:
-            cfg = load_config()
+            cfg = load_stored_config()
             prof = detect_apple_silicon_profile()
             vals = _prompt_fields(
                 "Configure Local Apple Silicon MLX",
@@ -384,21 +408,26 @@ def run_menubar_app() -> int:
                     f"Accessibility  : {'OK' if ax_is_trusted() else 'MISSING'}",
                     f"Apple Silicon  : {prof.chip} ({prof.memory_gb} GB, mlx-vlm={'yes' if prof.mlx_vlm_installed else 'no'})",
                     f"Local Whisper  : {'OK' if stt else 'Not downloaded'}",
-                    f"Config File    : {DEFAULT_CONFIG_PATH}",
+                    f"Config File    : {config_path()}",
                 ]
             )
             _show_info(f"APUS Reflex Dive v{__version__} — Doctor", msg)
 
         @objc.IBAction
         def installCli_(self, _sender: Any) -> None:
-            dst = _install_cli_symlink()
+            try:
+                dst = _install_cli_symlink()
+            except OSError as exc:
+                _show_info("CLI Installation Failed", str(exc))
+                return
             _show_info("CLI Installed", f"Linked `rdive` to:\n{dst}\n\nEnsure ~/.local/bin is in your PATH.")
 
         @objc.IBAction
         def openConfig_(self, _sender: Any) -> None:
-            if not DEFAULT_CONFIG_PATH.exists():
-                save_config(load_config())
-            subprocess.Popen(["/usr/bin/open", str(DEFAULT_CONFIG_PATH)])
+            path = config_path()
+            if not path.exists():
+                write_default_config(path)
+            subprocess.Popen(["/usr/bin/open", str(path)])
 
         @objc.IBAction
         def quitApp_(self, _sender: Any) -> None:

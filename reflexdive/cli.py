@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
+import secrets
 import sys
+from contextlib import nullcontext, redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 
 from . import __version__
@@ -12,14 +16,18 @@ from .client.bridge import serve_bridge
 from .client.mlx_local import MLXReflexClient, detect_apple_silicon_profile
 from .client.planner import SlowBrainPlanner, discover_available_providers
 from .config import (
-    DEFAULT_CONFIG_PATH,
     Config,
+    config_path,
+    display_endpoint,
     load_config,
+    load_stored_config,
     render_config_toml,
+    same_origin,
     save_config,
     write_default_config,
 )
 from .engine.loop import make_client
+from .engine.session import TaskSession
 from .mac.ax import is_trusted as ax_is_trusted
 from .mac.capture import list_windows, screen_recording_granted
 from .recipes.dual_brain import run_do
@@ -40,6 +48,9 @@ def _apply_common_overrides(cfg: Config, args: argparse.Namespace) -> Config:
     if getattr(args, "backend", None):
         cfg.backend = args.backend
     if getattr(args, "url", None):
+        # The one-off destination needs its own explicit --api-key.
+        if not same_origin(cfg.reflex_url, args.url):
+            cfg.api_key = None
         cfg.reflex_url = args.url
     if getattr(args, "model", None):
         cfg.reflex_model = args.model
@@ -59,7 +70,7 @@ def _apply_common_overrides(cfg: Config, args: argparse.Namespace) -> Config:
 def _cmd_doctor(cfg: Config) -> int:
     print(f"APUS-Reflex-Dive v{__version__}")
     print(f"  Active Backend : {cfg.backend}")
-    print(f"  Remote Endpoint: {cfg.reflex_url} (model={cfg.reflex_model})")
+    print(f"  Remote Endpoint: {display_endpoint(cfg.reflex_url)} (model={cfg.reflex_model})")
 
     client = make_client(cfg)
     ok, models, ms = client.health()
@@ -122,8 +133,17 @@ def _cmd_windows() -> int:
 def _cmd_config(cfg: Config, args: argparse.Namespace) -> int:
     action = args.config_action
     if action == "show":
-        print(f"# File: {DEFAULT_CONFIG_PATH}")
-        print(render_config_toml(cfg))
+        print(f"# File: {config_path()}")
+        public = replace(
+            cfg,
+            api_key="<redacted>" if cfg.api_key else None,
+            planner_api_key="<redacted>" if cfg.planner_api_key else None,
+            reflex_url=display_endpoint(cfg.reflex_url),
+            planner_url=display_endpoint(cfg.planner_url),
+            mlx_url=display_endpoint(cfg.mlx_url),
+            ollama_url=display_endpoint(cfg.ollama_url),
+        )
+        print(render_config_toml(public))
         return 0
     if action == "use":
         cfg.backend = args.target_backend
@@ -189,7 +209,9 @@ def _cmd_mlx(cfg: Config, args: argparse.Namespace) -> int:
         print(f"mlx installed     : {prof.mlx_installed}")
         print(f"mlx-vlm installed : {prof.mlx_vlm_installed}")
         print(f"Recommended Model : {prof.recommended_model}")
-        print(f"Configured MLX URL: {cfg.mlx_url} (mode={cfg.mlx_mode}, model={cfg.mlx_model})")
+        print(
+            f"Configured MLX URL: {display_endpoint(cfg.mlx_url)} (mode={cfg.mlx_mode}, model={cfg.mlx_model})"
+        )
         mlx_client = MLXReflexClient(mlx_url=cfg.mlx_url, model=cfg.mlx_model, mode=cfg.mlx_mode)
         ok, models, ms = mlx_client.health()
         print(f"MLX Backend Ready : {'YES (' + f'{ms:.0f}ms, {models})' if ok else 'NO'}")
@@ -309,10 +331,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--dry-run", action="store_true", help="Evaluate without clicking")
     p_watch.add_argument("--allow-mouse", action="store_true", help="Allow Quartz click fallback")
 
+    p_watch.add_argument("--verify-file", help="Require a newly written, readable export")
+    p_watch.add_argument("--failure-text", default="", help="Stop on this visible failure message")
+
     # 2. Voice Copilot
     p_voice = sub.add_parser("voice", help="Hands-free voice command -> background click / safety brake")
     p_voice.add_argument("-w", "--window", help="Target window name, title substring, or numeric ID")
-    p_voice.add_argument("-f", "--file", help="Transcribe a 16-bit WAV file instead of microphone")
+    p_voice.add_argument("-f", "--file", "--wav", help="Transcribe a 16-bit WAV file instead of microphone")
     p_voice.add_argument("-t", "--text", help="Direct text command (skips microphone & STT)")
     p_voice.add_argument("--loop", action="store_true", help="Keep listening continuously")
     p_voice.add_argument("--point-only", action="store_true", help="Only highlight target without clicking")
@@ -345,14 +370,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_catch.add_argument("--once", action="store_true", help="Check current frame once and exit")
     p_catch.add_argument("--no-notify", action="store_true", help="Disable Notification Center alerts")
 
+    p_catch.add_argument(
+        "--max-seconds", type=float, default=0, help="Stop after this duration (0 = unlimited)"
+    )
+
     # 6. Dual-Brain Do (Freefall + Open Skydive unified task runner)
     p_do = sub.add_parser("do", help="Execute a single or multi-step UI goal (Reflex-First + Dual-Brain)")
     p_do.add_argument("goal", help="Natural language UI goal")
     p_do.add_argument("-w", "--window", help="Target window name, title substring, or numeric ID")
-    p_do.add_argument("--max-turns", type=int, default=4, help="Max planner turns for multi-step goals")
-    p_do.add_argument(
-        "--force-planner", action="store_true", help="Skip fast-path and use Dual-Brain Planner"
-    )
+
+    for task_parser in (p_do, p_voice):
+        task_parser.add_argument(
+            "--max-turns",
+            type=int,
+            choices=range(1, 17),
+            default=4,
+            help="Planning budget (default 4, maximum 16)",
+        )
+        task_parser.add_argument(
+            "--force-planner", action="store_true", help="Always consult the configured planner"
+        )
+        task_parser.add_argument(
+            "--json", action="store_true", help="Print one JSON result to stdout, logs to stderr"
+        )
+        task_parser.add_argument(
+            "--foreground",
+            action="store_true",
+            help="Explicitly authorize mouse and wheel for this selected foreground window",
+        )
     p_do.add_argument("--no-halo", action="store_true", help="Disable floating overlay halo")
     p_do.add_argument("--dry-run", action="store_true", help="Plan and safety-check without executing")
     p_do.add_argument("--allow-mouse", action="store_true", help="Allow Quartz click fallback")
@@ -379,16 +424,69 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _run_task(args, client, cfg: Config) -> int:
+    session = TaskSession(args.max_turns)
+    voice = {}
+    options = dict(
+        window_query=args.window,
+        max_turns=args.max_turns,
+        show_halo=not args.no_halo,
+        dry_run=args.dry_run,
+        session=session,
+        allow_mouse=args.foreground or args.allow_mouse,
+        foreground=args.foreground,
+        force_planner=args.force_planner,
+        log=print,
+    )
+    try:
+        with redirect_stdout(sys.stderr) if args.json else nullcontext():
+            if args.command == "voice":
+                turn = run_voice(
+                    client,
+                    cfg,
+                    wav_file=Path(args.file) if args.file else None,
+                    text_override=args.text,
+                    loop=args.loop,
+                    point_only=args.point_only,
+                    **options,
+                )
+                result = turn.task
+                voice = {
+                    "transcript": turn.transcript,
+                    "stt_ms": round(turn.stt_ms),
+                    "speech_gate_ms": round(turn.speech_gate_ms),
+                }
+            else:
+                result = run_do(client, cfg, goal=args.goal, **options)
+        data = result.public() | voice
+    except KeyboardInterrupt:
+        session.cancel()
+        data = session.snapshot()
+    except Exception as exc:
+        if not args.json:
+            raise
+        session.finish("failed", f"{type(exc).__name__}: task failed")
+        data = session.snapshot()
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False))
+    else:
+        print(f"[{args.command}] {data['status']} ({data['turns']}/{session.max_turns}) — {data['notes']}")
+    if data["status"] == "cancelled":
+        return 130
+    return 0 if data["completed"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    cfg = _apply_common_overrides(load_config(), args)
-
     try:
         if args.command == "init":
             path = write_default_config(overwrite=args.force)
             print(f"Config ready at {path}")
             return 0
+        if args.command == "config" and args.config_action in ("use", "set"):
+            return _cmd_config(load_stored_config(), args)
+        cfg = _apply_common_overrides(load_config(), args)
         if args.command == "config":
             return _cmd_config(cfg, args)
         if args.command == "mlx":
@@ -402,14 +500,15 @@ def main(argv: list[str] | None = None) -> int:
 
             from .ui.server import create_ui_server
 
+            token = args.token or secrets.token_urlsafe(32)
             srv, runtime = create_ui_server(
                 host=args.host,
                 port=args.port,
-                auth_token=args.token or None,
+                auth_token=token,
                 quiet=True,
             )
             h, p = srv.server_address[:2]
-            suffix = f"/?token={args.token}" if args.token else "/"
+            suffix = f"/?token={token}"
             url = f"http://{h}:{p}{suffix}"
             print(f"[rdive ui] APUS Reflex Dive Control Center -> {url}", flush=True)
             if not args.no_browser:
@@ -470,6 +569,8 @@ def main(argv: list[str] | None = None) -> int:
                 client,
                 cfg,
                 condition=args.until,
+                verify_file=args.verify_file,
+                failure_text=args.failure_text,
                 window_query=args.window,
                 then_action=args.then,
                 interval=args.interval,
@@ -481,22 +582,14 @@ def main(argv: list[str] | None = None) -> int:
                 dry_run=args.dry_run,
                 allow_mouse=True if args.allow_mouse else None,
             )
+            if res.reason:
+                print(f"[watch] {res.reason}")
+            if res.failed:
+                return 1
             return 0 if res.triggered or not args.once else 2
 
-        if args.command == "voice":
-            res = run_voice(
-                client,
-                cfg,
-                window_query=args.window,
-                wav_file=Path(args.file) if args.file else None,
-                text_override=args.text,
-                loop=args.loop,
-                point_only=args.point_only,
-                show_halo=not args.no_halo,
-                dry_run=args.dry_run,
-                allow_mouse=True if args.allow_mouse else None,
-            )
-            return 0 if (res.acted or res.filtered) else 1
+        if args.command in ("voice", "do"):
+            return _run_task(args, client, cfg)
 
         if args.command == "point":
             res = run_point(
@@ -530,29 +623,15 @@ def main(argv: list[str] | None = None) -> int:
                 window_query=args.window,
                 out_dir=args.out,
                 focus_hint=args.focus,
+                max_seconds=args.max_seconds,
                 interval=args.interval,
                 once=args.once,
                 notify=not args.no_notify,
             )
-            print(f"[catch] Session summary: {len(res.saved)} capture(s) -> {res.notes_path}")
-            return 0
-
-        if args.command == "do":
-            res = run_do(
-                client,
-                cfg,
-                goal=args.goal,
-                window_query=args.window,
-                max_turns=args.max_turns,
-                show_halo=not args.no_halo,
-                dry_run=args.dry_run,
-                allow_mouse=True if args.allow_mouse else None,
-                force_planner=args.force_planner,
-            )
             print(
-                f"[do] completed={res.completed} slow_planner={res.used_slow_planner} ({res.total_ms:.0f}ms) — {res.notes}"
+                f"[catch] Session summary: {len(res.saved)} capture(s), duplicates={res.skipped_duplicate}, ocr_gaps={res.ocr_gaps} -> {res.notes_path}"
             )
-            return 0 if res.completed else 1
+            return 0
 
         if args.command == "bridge":
             srv = serve_bridge(client, host=args.host, port=args.port, quiet=args.quiet)
