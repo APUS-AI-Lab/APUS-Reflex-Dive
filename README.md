@@ -2,7 +2,7 @@
 
 # ⚡ APUS Reflex SkyDive (`APUS-Reflex-Dive`)
 
-**Reflex-First, Zero-Focus-Steal macOS Real-Time Multimodal Copilot & Background Screen Watchdog**
+**A macOS copilot for background window monitoring, voice commands and verified desktop tasks**
 
 *Native `ScreenCaptureKit` + `AXUIElement` + Apple Vision OCR · Local Apple Silicon MLX & Ollama · 5 Cloud Decision APIs · Hard Red-Light Safety Brake*
 
@@ -15,7 +15,7 @@
 
 ---
 
-[Quick start](#quick-start) · [从源码编译 / Local PR builds](#local-builds-for-every-pr) · [Model setup](#model-setup)
+[Quick start](#quick-start) · [从源码编译 / Local PR builds](#local-builds-for-every-pr) · [Model setup](#model-setup) · [单窗口任务与复验](docs/feat-task-loop/使用与复验.md)
 
 ## Native macOS Menu Bar App
 
@@ -42,14 +42,12 @@ Zero Electron bloat (~950 KB signed native Swift + WebKit Popover). Check any ba
 
 ## Why Reflex-First?
 
-Most computer-use agents run **Planner-First**: every turn uploads screenshots to a slow frontier VLM (5–15 s/step), drains tokens when idle, and hijacks your mouse cursor.
+For a simple control, Reflex scores the visible target, risk and completion together. For multi-step tasks, a planner such as Codex proposes the next action. APUS checks the target again before input and inspects the result in the selected window. The time a task takes depends on the configured model and number of steps.
 
-**APUS Reflex SkyDive** unites the strongest ideas of **Open Skydive** (fast+slow dual-brain loop, `/v1/decisions` gateway, continuous goal verification) and **Freefall** (true zero-focus-steal macOS background control, on-device Whisper voice, safe escalation) in one clean Apache-2.0 engine:
-
-- **Sub-Second Visual Intuition**: Native `ScreenCaptureKit` background capture + `AXUIElement` tree + **Apple Vision OCR** builds a compact `<= 220` candidate table + Set-of-Marks tags for a **single parallel multimodal decision forward pass** (`target + risk + done` in one shot).
-- **Zero Focus Steal & Zero Cursor Move**: Captures unfocused windows via `initWithDesktopIndependentWindow_` and clicks via retained `AXPress` (`allow_mouse_fallback=False`)—your pointer stays put and your active app never loses focus.
-- **Zero Idle GPU Waste**: Background watchdogs run localized 8×8 tile diff (`~2 ms`) locally and only invoke vision inference when meaningful visual change occurs.
-- **Hard Three-Zone Safety Brake (Green / Yellow / Red)**: Fail-closed deterministic + Reflex risk gate blocks `Pay`, `Checkout`, `Send`, `Delete`, `Subscribe`, and `Password` fields before anything irreversible happens.
+- **Single-window perception** combines ScreenCaptureKit, the macOS accessibility tree and Apple Vision OCR. Continuous capture and incremental OCR are separate opt-ins.
+- **Background input** uses retained accessibility controls where supported. Foreground mouse input requires permission and can move the pointer. Some apps activate themselves when a control is pressed.
+- **Watch and archive** compare frames locally to skip repeated model calls when the scene is still. Capture and comparison still use resources.
+- **Safety checks** block known sensitive actions and stop on uncertain results. Always review the selected app and the data allowed to reach your model. Keep sensitive windows excluded.
 - **Universal Engine Freedom (BYOK + 100% Local Offline)**:
   - **Local Offline**: **Apple Silicon MLX** (`mlx-vlm` in-process or local HTTP) & **Local Ollama** (`qwen2.5vl` / `llama3.2-vision`).
   - **5 Cloud Decision Protocols**: **APUS-Reflex** (`/v1/systemone`), **TypeSafe AI Jev**, **Google Gemini Decisions**, **OpenAI Decisions**, and **OpenRouter**.
@@ -61,14 +59,27 @@ Most computer-use agents run **Planner-First**: every turn uploads screenshots t
 
 | Scene / CLI | What It Does |
 | :--- | :--- |
-| **`rdive watch`** | **Background Watchdog** — Silently monitors restocks, ticket drops, CI builds, downloads, or queues (0 GPU when static); alerts via macOS Notification / Speech and optionally triggers a safe follow-up `AXPress`. |
+| **`rdive watch`** | **Background Watchdog** — Silently monitors restocks, ticket drops, CI builds, downloads, or queues; alerts via macOS Notification / Speech and optionally triggers a safe follow-up `AXPress`. |
 | **`rdive sweep`** | **Ad & Pop-up Sweeper** — Auto-dismisses cookie modals, promo banners, and "Skip Ad" overlays while hard-blocking `Subscribe / Pay / Install / Delete`. |
 | **`rdive point`** | **Look & Point Visual Halo** — Read-only mode: locates any buried setting or button and draws a translucent pulsing halo directly over it with **zero clicks**. |
 | **`rdive catch`** | **Live Slide & Highlight Catcher** — Watches lectures, webinars, or meetings in the background; archives crisp PNG slides + Apple Vision Chinese/English OCR into `notes.md`. |
-| **`rdive voice`** | **Hands-Free Offline Voice Copilot** — Optional on-demand ONNX Whisper + Reflex `(addressed, complete, intent)` gate ignores nearby chatter, executes safe commands silently, and brakes on payments/deletions. |
-| **`rdive do`** | **Dual-Brain Executor** — Fast Reflex single-step clicks; escalates multi-step/typing goals to your local CLI planner while Reflex guards every step. |
+| **`rdive voice`** | **Voice Copilot** — Local Whisper transcribes speech. The configured decision service checks intent and completeness before handing off a command. |
+| **`rdive do`** | **Single-window tasks** — Locate a control, scroll, click or type, then check the outcome. Choose 4 turns by default or up to 16 for longer tasks. |
 
 Shareable YAML packs live in [`recipes/community/`](recipes/community/) and can be imported directly from **Settings → Advanced & YAML**.
+
+### Preview a single-window task
+
+From a local build, check the available windows and replace `12345` with the ID of an approved test window. This example requires a signed-in Codex CLI and a configured Reflex decision engine.
+
+```bash
+.venv/bin/rdive windows
+REFLEXDIVE_PLANNER=codex .venv/bin/rdive do \
+  'Find the December 2026 report. Scroll down if needed. Open its preview once. Stop when its preview title is visible.' \
+  -w 12345 --force-planner --max-turns 16 --dry-run --json
+```
+
+A dry run proposes the first action and exits without input. It may transmit the goal, screenshot and visible control labels to the selected services. A preview returns a nonzero exit code because the goal is still pending. Remove `--dry-run` only after checking the target. Use the menu to pause or cancel. See [操作限制、语音、滚轮和真机复验](docs/feat-task-loop/使用与复验.md) for scope and recovery.
 
 ---
 
@@ -103,7 +114,7 @@ Run the installer again from the updated checkout to switch the CLI to that sour
 
 每个修复 PR 都应提供可复现的本地编译和验证记录。请在对应 PR 的独立工作目录执行，先核对提交号，再验证本地 CLI、wheel 和原生应用。下面的构建步骤无需覆盖已安装的应用或个人配置。
 
-Use macOS 14+, Xcode or Command Line Tools with `swiftc`, and [uv](https://docs.astral.sh/uv/getting-started/installation/). Use a fresh checkout of the PR commit. The example uses Python 3.13. The checked-in `uv.lock` includes optional voice and MLX dependencies. The default check installs the development dependencies only. Node.js is needed for the menu interaction tests. If Node is missing, pytest reports those as skipped.
+Use macOS 14+, Xcode or Command Line Tools with `swiftc`, and [uv](https://docs.astral.sh/uv/getting-started/installation/). Use a fresh checkout of the PR commit. The example uses Python 3.13. The checked-in `uv.lock` includes optional voice and MLX dependencies. The default check installs the development dependencies only. Node.js is needed for the menu interaction tests. If Node is missing, pytest reports those as skipped. Optional tests also report missing NumPy or the chess rules package. See the [live scenario guide](docs/feat-task-loop/使用与复验.md) to run them separately.
 
 ### One command from a reviewed checkout
 
@@ -209,7 +220,7 @@ rdive bridge --port 8787
 
 ---
 
-## Real-Mac Verification Evidence (Zero Mocks)
+## Earlier real-Mac verification
 
 Verified end-to-end on **Apple M5 (24 GB, macOS 26.5)** against live `APUS-Reflex2.1` + real Google Chrome with foreground focus locked on `Finder` (`allow_mouse=False` strict background `AXPress`). Full data & reproducible harness live in [docs/testing/REAL_MAC_VERIFICATION_REPORT.md](docs/testing/REAL_MAC_VERIFICATION_REPORT.md) and [scripts/verify_user_mac.py](scripts/verify_user_mac.py):
 
@@ -229,6 +240,7 @@ Verified end-to-end on **Apple M5 (24 GB, macOS 26.5)** against live `APUS-Refle
 
 ## Documentation
 
+- [Task controls and real-device test instructions / 操作与复验](docs/feat-task-loop/使用与复验.md)
 - [Architecture Overview](docs/ARCHITECTURE.md)
 - [High-Frequency Scenarios](docs/SCENARIOS.md)
 - [Project Principles](docs/PROJECT_PRINCIPLES.md)
