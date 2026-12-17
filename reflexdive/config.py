@@ -13,7 +13,7 @@ import json
 import os
 import tempfile
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from os import fsync
 from pathlib import Path
@@ -349,8 +349,8 @@ def _decode(raw: dict[str, Any], env: Mapping[str, str]) -> Config:
     )
 
 
-def save_config(cfg: Config, path: Path | None = None) -> Path:
-    """Validate endpoint changes before committing any part of the updated profile."""
+def save_config(cfg: Config, path: Path | None = None, *, explicit_keys: Collection[str] = ()) -> Path:
+    """Save the profile. Only mark keys explicitly entered or cleared by the user."""
     selected = config_path(path)
     previous = load_stored_config(selected)
     for url_field, key, urls, keys in (
@@ -360,7 +360,11 @@ def save_config(cfg: Config, path: Path | None = None) -> Path:
         before, after = getattr(previous, url_field), getattr(cfg, url_field)
         if before == after or same_origin(before, after):
             continue
-        if getattr(cfg, key) and getattr(cfg, key).strip() == getattr(previous, key):
+        if (
+            key not in explicit_keys
+            and getattr(cfg, key)
+            and getattr(cfg, key).strip() == getattr(previous, key)
+        ):
             raise ValueError(f"Changing {url_field} origin requires replacing or clearing its saved API key")
         if _first_env(os.environ, keys) and not _first_env(os.environ, urls):
             raise ValueError(
