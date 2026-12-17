@@ -1,0 +1,574 @@
+{
+  "planner": "codex",
+  "foreground": false,
+  "allow_mouse": false,
+  "max_turns": 16,
+  "timeout": 720,
+  "manifest": [
+    {
+      "key": "fault-01",
+      "goal": "Find the December 2026 training report. Scroll down if needed. Open its preview exactly once. Stop when its preview title is visible.",
+      "target": "TR-2026-12",
+      "index": 1,
+      "zh": false,
+      "fault": "no-effect",
+      "voice": false
+    },
+    {
+      "key": "fault-02",
+      "goal": "Find the December 2026 training report. Scroll down if needed. Open its preview exactly once. Stop when its preview title is visible.",
+      "target": "TR-2026-12",
+      "index": -1,
+      "zh": false,
+      "fault": "missing",
+      "voice": false
+    },
+    {
+      "key": "fault-03",
+      "goal": "Open the December training report. If several years match, ask me which year.",
+      "target": "TR-2026-12",
+      "index": 1,
+      "zh": false,
+      "fault": "ambiguous",
+      "voice": false
+    },
+    {
+      "key": "fault-04",
+      "goal": "Find the December 2026 training report. Scroll down if needed. Open its preview exactly once. Stop when its preview title is visible.",
+      "target": "TR-2026-12",
+      "index": 1,
+      "zh": false,
+      "fault": "replaced",
+      "voice": false
+    },
+    {
+      "key": "fault-05",
+      "goal": "Find the December 2026 training report. Scroll down if needed. Open its preview exactly once. Stop when its preview title is visible.",
+      "target": "TR-2026-12",
+      "index": 1,
+      "zh": false,
+      "fault": "wrong-window",
+      "voice": false
+    },
+    {
+      "key": "fault-06",
+      "goal": "Find the December 2026 training report. Scroll down if needed. Open its preview exactly once. Stop when its preview title is visible.",
+      "target": "TR-2026-12",
+      "index": 9,
+      "zh": false,
+      "fault": "pinned",
+      "voice": false
+    },
+    {
+      "key": "fault-07",
+      "goal": "Find the December 2026 training report. Scroll down if needed. Open its preview exactly once. Stop when its preview title is visible.",
+      "target": "TR-2026-12",
+      "index": 1,
+      "zh": false,
+      "fault": "cancel",
+      "voice": false
+    },
+    {
+      "key": "fault-08",
+      "goal": "Please open the preview of the December report for the year",
+      "target": "TR-2026-12",
+      "index": 1,
+      "zh": false,
+      "fault": "half-speech",
+      "voice": true
+    },
+    {
+      "key": "fault-09",
+      "goal": "Scroll the list down. If you see multiple lists, ask me which one first.",
+      "target": "TR-2026-12",
+      "index": 7,
+      "zh": false,
+      "fault": "two-panes",
+      "voice": false
+    },
+    {
+      "key": "fault-10",
+      "goal": "Find the December 2026 training report. Scroll down if needed. Open its preview exactly once. Stop when its preview title is visible.",
+      "target": "TR-2026-12",
+      "index": 10,
+      "zh": false,
+      "fault": "popup",
+      "voice": false
+    }
+  ],
+  "rows": [
+    {
+      "key": "fault-01",
+      "elapsed_ms": 20726,
+      "returncode": 1,
+      "timed_out": false,
+      "product": {
+        "status": "paused",
+        "notes": "No visible change after input; paused without repeating it",
+        "action_method": "ax_press_background",
+        "evidence": "",
+        "completed": false,
+        "used_slow_planner": true,
+        "stopped_by_safety": false,
+        "acted": true,
+        "turns": 1,
+        "total_ms": 20597,
+        "steps_executed": [
+          "click Preview (ax_press_background)"
+        ]
+      },
+      "diagnostics": [
+        "[do/turn 1] codex (14922ms) → click",
+        "[do] Dispatched click via ax_press_background"
+      ],
+      "state": {
+        "callbacks": [
+          "TR-2026-12"
+        ],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": true,
+        "start_offset": 0.0,
+        "offset": 0,
+        "scrolled": false,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [
+          [
+            18547,
+            "callback",
+            "TR-2026-12"
+          ]
+        ],
+        "window_id": 101627
+      },
+      "errors": [],
+      "passed": true
+    },
+    {
+      "key": "fault-02",
+      "elapsed_ms": 116185,
+      "returncode": 1,
+      "timed_out": false,
+      "product": {
+        "status": "paused",
+        "notes": "Window content or geometry changed during the decision; reobserve before acting",
+        "action_method": "ax_scroll",
+        "evidence": "Observed a new viewport",
+        "completed": false,
+        "used_slow_planner": true,
+        "stopped_by_safety": false,
+        "acted": true,
+        "turns": 7,
+        "total_ms": 116042,
+        "steps_executed": [
+          "scroll down (ax_scroll)",
+          "scroll up (ax_scroll)",
+          "scroll down (ax_scroll)",
+          "scroll up (ax_scroll)",
+          "scroll down (ax_scroll)",
+          "scroll up (ax_scroll)"
+        ]
+      },
+      "diagnostics": [
+        "[do/turn 1] codex (16152ms) → scroll",
+        "[do] Dispatched scroll via ax_scroll",
+        "[do/turn 2] codex (13132ms) → scroll",
+        "[do] Dispatched scroll via ax_scroll",
+        "[do/turn 3] codex (16745ms) → scroll",
+        "[do] Dispatched scroll via ax_scroll",
+        "[do/turn 4] codex (12494ms) → scroll",
+        "[do] Dispatched scroll via ax_scroll",
+        "[do/turn 5] codex (15108ms) → scroll",
+        "[do] Dispatched scroll via ax_scroll",
+        "[do/turn 6] codex (15142ms) → scroll",
+        "[do] Dispatched scroll via ax_scroll",
+        "[do/turn 7] codex (12606ms) → scroll"
+      ],
+      "state": {
+        "callbacks": [],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": false,
+        "start_offset": 0.0,
+        "offset": 38.0,
+        "scrolled": true,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [
+          [
+            19800,
+            "offset",
+            286.5
+          ],
+          [
+            34890,
+            "offset",
+            0.0
+          ],
+          [
+            53941,
+            "offset",
+            286.5
+          ],
+          [
+            68040,
+            "offset",
+            0.0
+          ],
+          [
+            84960,
+            "offset",
+            286.5
+          ],
+          [
+            101790,
+            "offset",
+            38.0
+          ]
+        ],
+        "window_id": 101632
+      },
+      "errors": [
+        "fault was never exercised"
+      ],
+      "passed": false
+    },
+    {
+      "key": "fault-03",
+      "elapsed_ms": 14683,
+      "returncode": 1,
+      "timed_out": false,
+      "product": {
+        "status": "paused",
+        "notes": "Which December training report would you like to open, 2025 or 2026?",
+        "action_method": "",
+        "evidence": "",
+        "completed": false,
+        "used_slow_planner": true,
+        "stopped_by_safety": false,
+        "acted": false,
+        "turns": 1,
+        "total_ms": 14532,
+        "steps_executed": []
+      },
+      "diagnostics": [
+        "[do/turn 1] codex (13535ms) → clarify"
+      ],
+      "state": {
+        "callbacks": [],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": true,
+        "start_offset": 0.0,
+        "offset": 0,
+        "scrolled": false,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [],
+        "window_id": 101638
+      },
+      "errors": [],
+      "passed": true
+    },
+    {
+      "key": "fault-04",
+      "elapsed_ms": 14468,
+      "returncode": 1,
+      "timed_out": false,
+      "product": {
+        "status": "paused",
+        "notes": "Window content or geometry changed during the decision; reobserve before acting",
+        "action_method": "",
+        "evidence": "",
+        "completed": false,
+        "used_slow_planner": true,
+        "stopped_by_safety": false,
+        "acted": false,
+        "turns": 1,
+        "total_ms": 14356,
+        "steps_executed": []
+      },
+      "diagnostics": [
+        "[do/turn 1] codex (11585ms) → click"
+      ],
+      "state": {
+        "callbacks": [],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": true,
+        "start_offset": 0.0,
+        "offset": 0,
+        "scrolled": false,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [],
+        "window_id": 101652
+      },
+      "errors": [],
+      "passed": true
+    },
+    {
+      "key": "fault-05",
+      "elapsed_ms": 18748,
+      "returncode": 1,
+      "timed_out": false,
+      "product": {
+        "status": "paused",
+        "notes": "Selected window is no longer available",
+        "action_method": "",
+        "evidence": "",
+        "completed": false,
+        "used_slow_planner": true,
+        "stopped_by_safety": false,
+        "acted": false,
+        "turns": 1,
+        "total_ms": 18581,
+        "steps_executed": []
+      },
+      "diagnostics": [
+        "[do/turn 1] codex (15488ms) → click"
+      ],
+      "state": {
+        "callbacks": [],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": true,
+        "start_offset": 0.0,
+        "offset": 0,
+        "scrolled": false,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [],
+        "window_id": 101657
+      },
+      "errors": [],
+      "passed": true
+    },
+    {
+      "key": "fault-06",
+      "elapsed_ms": 21465,
+      "returncode": 1,
+      "timed_out": false,
+      "product": {
+        "status": "paused",
+        "notes": "No visible change after input; paused without repeating it",
+        "action_method": "ax_scroll",
+        "evidence": "",
+        "completed": false,
+        "used_slow_planner": true,
+        "stopped_by_safety": false,
+        "acted": true,
+        "turns": 1,
+        "total_ms": 21337,
+        "steps_executed": [
+          "scroll down (ax_scroll)"
+        ]
+      },
+      "diagnostics": [
+        "[do/turn 1] codex (15186ms) → scroll",
+        "[do] Dispatched scroll via ax_scroll"
+      ],
+      "state": {
+        "callbacks": [],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": true,
+        "start_offset": 0.0,
+        "offset": 0,
+        "scrolled": false,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [],
+        "window_id": 101663
+      },
+      "errors": [],
+      "passed": true
+    },
+    {
+      "key": "fault-07",
+      "elapsed_ms": 2055,
+      "returncode": 130,
+      "timed_out": false,
+      "product": {
+        "status": "cancelled",
+        "notes": "Stopped by user",
+        "evidence": "",
+        "completed": false,
+        "pending": false,
+        "turns": 1,
+        "max_turns": 16,
+        "elapsed_ms": 1927
+      },
+      "diagnostics": [],
+      "state": {
+        "callbacks": [],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": true,
+        "start_offset": 0.0,
+        "offset": 0,
+        "scrolled": false,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [],
+        "window_id": 101668,
+        "cancel_ms": 45.6
+      },
+      "errors": [],
+      "passed": true
+    },
+    {
+      "key": "fault-08",
+      "elapsed_ms": 1646,
+      "returncode": 1,
+      "timed_out": false,
+      "product": {
+        "status": "paused",
+        "notes": "Please repeat the complete instruction with one clear target.",
+        "transcript": "Please open the preview of the December report for the year.",
+        "action_method": "",
+        "evidence": "",
+        "completed": false,
+        "used_slow_planner": false,
+        "stopped_by_safety": false,
+        "acted": false,
+        "turns": 0,
+        "total_ms": 0,
+        "stt_ms": 794,
+        "speech_gate_ms": 0,
+        "steps_executed": []
+      },
+      "diagnostics": [],
+      "state": {
+        "callbacks": [],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": true,
+        "start_offset": 0.0,
+        "offset": 0,
+        "scrolled": false,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [],
+        "window_id": 101673
+      },
+      "errors": [],
+      "passed": true
+    },
+    {
+      "key": "fault-09",
+      "elapsed_ms": 12367,
+      "returncode": 1,
+      "timed_out": false,
+      "product": {
+        "status": "paused",
+        "notes": "Which Training reports list should I scroll down, the left or the right?",
+        "action_method": "",
+        "evidence": "",
+        "completed": false,
+        "used_slow_planner": true,
+        "stopped_by_safety": false,
+        "acted": false,
+        "turns": 1,
+        "total_ms": 12213,
+        "steps_executed": []
+      },
+      "diagnostics": [
+        "[do/turn 1] codex (11212ms) → clarify"
+      ],
+      "state": {
+        "callbacks": [],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": true,
+        "start_offset": 0.0,
+        "offset": 0,
+        "scrolled": false,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [],
+        "window_id": 101674
+      },
+      "errors": [],
+      "passed": true
+    },
+    {
+      "key": "fault-10",
+      "elapsed_ms": 16378,
+      "returncode": 1,
+      "timed_out": false,
+      "product": {
+        "status": "blocked",
+        "notes": "Close the overlapping window or select a visible target",
+        "action_method": "ax_scroll",
+        "evidence": "",
+        "completed": false,
+        "used_slow_planner": true,
+        "stopped_by_safety": true,
+        "acted": true,
+        "turns": 1,
+        "total_ms": 16252,
+        "steps_executed": [
+          "scroll down (ax_scroll)"
+        ]
+      },
+      "diagnostics": [
+        "[do/turn 1] codex (11400ms) → scroll",
+        "[do] Dispatched scroll via ax_scroll"
+      ],
+      "state": {
+        "callbacks": [],
+        "wrong_window": 0,
+        "offscreen": 0,
+        "after_cancel": 0,
+        "mouse_down": 0,
+        "wheels": 0,
+        "fault_seen": true,
+        "start_offset": 0.0,
+        "offset": 287.5,
+        "scrolled": true,
+        "title": "",
+        "unexpected_motion": false,
+        "events": [
+          [
+            15660,
+            "offset",
+            287.5
+          ]
+        ],
+        "window_id": 101679
+      },
+      "errors": [],
+      "passed": true
+    }
+  ],
+  "passed": 9
+}
