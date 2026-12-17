@@ -406,6 +406,7 @@ class UIRuntime:
 
     def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
         cfg = load_stored_config()
+        explicit_keys = set()
         for key in ("reflex_url", "mlx_url", "ollama_url", "planner_url"):
             if key not in patch:
                 continue
@@ -440,10 +441,6 @@ class UIRuntime:
             "openrouter",
         ):
             cfg.remote_protocol = str(patch["remote_protocol"])
-        if "api_key" in patch and patch["api_key"] is not None:
-            val = str(patch["api_key"]).strip()
-            if val != "__KEEP__":
-                cfg.api_key = val or None
         if "mlx_mode" in patch and patch["mlx_mode"] in ("auto", "openai_http", "inprocess"):
             cfg.mlx_mode = str(patch["mlx_mode"])
         if "mlx_url" in patch and str(patch["mlx_url"]).strip():
@@ -469,10 +466,13 @@ class UIRuntime:
             cfg.planner_url = str(patch["planner_url"] or "").strip()
         if "planner_model" in patch:
             cfg.planner_model = str(patch["planner_model"] or "").strip()
-        if "planner_api_key" in patch and patch["planner_api_key"] is not None:
-            pval = str(patch["planner_api_key"]).strip()
-            if pval != "__KEEP__":
-                cfg.planner_api_key = pval or None
+        for key in ("api_key", "planner_api_key"):
+            if patch.get(key) is None:
+                continue
+            value = str(patch[key]).strip()
+            if value != "__KEEP__":
+                setattr(cfg, key, value or None)
+                explicit_keys.add(key)
         for key in ("risk_threshold", "block_threshold"):
             if key in patch:
                 value = patch[key]
@@ -492,7 +492,7 @@ class UIRuntime:
                     raise ValueError(f"{key} must be a JSON boolean")
                 setattr(cfg, key, patch[key])
 
-        path = save_config(cfg)
+        path = save_config(cfg, explicit_keys=explicit_keys)
         self._last_health["checked_at"] = 0.0
         self._log_event("config", "cyan", "Saved configuration", f"backend={cfg.backend}")
         return {"ok": True, "path": str(path), "status": self.get_status(check_health=True)}
