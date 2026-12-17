@@ -342,7 +342,14 @@ def serve_bridge(
                 payload = self._read_json()
                 if path == "/v1/decisions":
                     sys_body, meta = decisions_to_systemone(payload, upstream_model=client.model)
-                    reply, _ = client._request_json("POST", "/v1/systemone", sys_body)
+                    try:
+                        reply, _ = client._request_json("POST", "/v1/systemone", sys_body)
+                    except ReflexError as exc:
+                        if "cache_salt" in sys_body and "HTTP 422" in str(exc):
+                            sys_body = {k: v for k, v in sys_body.items() if k != "cache_salt"}
+                            reply, _ = client._request_json("POST", "/v1/systemone", sys_body)
+                        else:
+                            raise
                     self._send(200, systemone_to_decisions(reply, meta, fallback_model=client.model))
                 elif path == "/v1/systemone":
                     sys_body = {
@@ -353,7 +360,14 @@ def serve_bridge(
                     for k in ("images", "videos", "audio", "instructions", "cache_salt", "joint"):
                         if k in payload and payload[k] is not None:
                             sys_body[k] = payload[k]
-                    reply, _ = client._request_json("POST", "/v1/systemone", sys_body)
+                    try:
+                        reply, _ = client._request_json("POST", "/v1/systemone", sys_body)
+                    except ReflexError as exc:
+                        if "cache_salt" in sys_body and "HTTP 422" in str(exc):
+                            sys_body = {k: v for k, v in sys_body.items() if k != "cache_salt"}
+                            reply, _ = client._request_json("POST", "/v1/systemone", sys_body)
+                        else:
+                            raise
                     self._send(200, reply)
                 else:
                     self._send(404, {"error": {"message": "Not found"}})

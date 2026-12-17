@@ -33,8 +33,28 @@ INTERACTIVE_ROLES = {
     "AXDisclosureTriangle",
     "AXIncrementor",
     "AXSegmentedControl",
+}
+
+SECONDARY_ROLES = {
     "AXRow",
     "AXCell",
+}
+
+CONTAINER_ROLES = {
+    "AXWebArea",
+    "AXScrollArea",
+    "AXSplitGroup",
+    "AXLayoutArea",
+    "AXTabGroup",
+    "AXToolbar",
+    "AXList",
+    "AXOutline",
+    "AXTable",
+    "AXGrid",
+    "AXSplitter",
+    "AXWindow",
+    "AXSheet",
+    "AXDrawer",
 }
 
 
@@ -91,6 +111,11 @@ def _best_label(AS: Any, elem: Any) -> str:
 
 def _find_ax_window(AS: Any, window: WindowInfo) -> Any:
     app = AS.AXUIElementCreateApplication(window.pid)
+    # Wake Chromium/Electron web accessibility trees when not launched with special flags.
+    try:
+        AS.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", True)
+    except Exception:
+        pass
     ax_windows = _ax_attr(AS, app, "AXWindows")
     if not ax_windows:
         return None
@@ -120,11 +145,17 @@ def _find_ax_window(AS: Any, window: WindowInfo) -> Any:
 def collect_window_candidates(
     window: WindowInfo,
     *,
-    max_nodes: int = 380,
-    max_candidates: int = 150,
-    time_budget_s: float = 0.85,
+    max_nodes: int = 1200,
+    max_candidates: int = 160,
+    time_budget_s: float = 1.0,
 ) -> list[Candidate]:
-    """Walk the target window's AX tree in BFS order and return interactive candidates."""
+    """Walk the target window's AX tree in BFS order and return interactive candidates.
+
+    Prioritizes true leaf interactive controls (Button, Link, TextField, Tab, etc.) over
+    structural table rows/cells so dense web tables do not exhaust the candidate budget
+    before reaching per-row buttons, while still preserving labeled native rows/cells
+    (such as Finder / System Settings sidebars).
+    """
     if not is_trusted():
         return []
     try:
@@ -137,13 +168,15 @@ def collect_window_candidates(
         return []
 
     wb = window.bounds
+    win_area = max(1.0, wb.w * wb.h)
     queue: deque[tuple[Any, int]] = deque([(root, 0)])
     visited = 0
     seen_keys: set[tuple[str, int, int, int, int]] = set()
-    candidates: list[Candidate] = []
+    primary: list[Candidate] = []
+    secondary: list[Candidate] = []
     deadline = time.monotonic() + max(0.15, time_budget_s)
 
-    while queue and visited < max_nodes and len(candidates) < max_candidates:
+    while queue and visited < max_nodes and len(primary) < max_candidates:
         if visited % 16 == 0 and time.monotonic() > deadline:
             break
         elem, depth = queue.popleft()
@@ -161,43 +194,60 @@ def collect_window_candidates(
                     and rect.w >= 8
                     and rect.h >= 8
                 ):
-                    actions = _ax_actions(AS, elem)
-                    label = _best_label(AS, elem)
-                    is_interactive = (
-                        role in INTERACTIVE_ROLES
-                        or "AXPress" in actions
-                        or subrole in ("AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXSecureTextField")
+                    area_ratio = (rect.w * rect.h) / win_area
+                    is_structural_container = (
+                        role in CONTAINER_ROLES
+                        or subrole.startswith("AXLandmark")
+                        or subrole in ("AXDocument", "AXGenericContainer", "AXApplicationMain", "AXApplicationBanner", "AXApplicationNavigation")
+                        or area_ratio >= 0.25
+                        or (rect.w >= wb.w * 0.80 and rect.h >= wb.h * 0.25)
                     )
-                    # Skip huge container wrappers that cover >90% of the entire window.
-                    is_full_wrapper = rect.w >= wb.w * 0.92 and rect.h >= wb.h * 0.92
-                    if is_interactive and not is_full_wrapper:
-                        dedup_key = (
-                            role,
-                            int(round(rect.x / 4)),
-                            int(round(rect.y / 4)),
-                            int(round(rect.w / 4)),
-                            int(round(rect.h / 4)),
+                    if not is_structural_container:
+                        actions = _ax_actions(AS, elem)
+                        label = _best_label(AS, elem)
+                        is_secondary = role in SECONDARY_ROLES
+                        is_group_wrapper = role == "AXGroup" and (
+                            (not label and (rect.w >= 260 or rect.h >= 120))
+                            or (rect.w >= 480 and rect.h >= 140)
                         )
-                        if dedup_key not in seen_keys:
-                            seen_keys.add(dedup_key)
-                            lx = max(0.0, rect.x - wb.x)
-                            ly = max(0.0, rect.y - wb.y)
-                            local_rect = Rect(lx, ly, min(rect.w, wb.w - lx), min(rect.h, wb.h - ly))
-                            nx = max(0, min(1000, int(round((local_rect.cx / max(1.0, wb.w)) * 1000))))
-                            ny = max(0, min(1000, int(round((local_rect.cy / max(1.0, wb.h)) * 1000))))
-                            short_role = (subrole or role).removeprefix("AX") or "Control"
-                            is_secure = (
-                                role == "AXSecureTextField"
-                                or subrole == "AXSecureTextField"
-                                or "password" in label.lower()
-                                or "passcode" in label.lower()
-                                or "密码" in label
+                        is_primary = (
+                            role in INTERACTIVE_ROLES
+                            or (not is_secondary and "AXPress" in actions and not is_group_wrapper)
+                            or subrole in ("AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXSecureTextField")
+                        )
+                        keep_secondary = (
+                            is_secondary
+                            and bool(label)
+                            and rect.w <= 420
+                            and rect.h <= 120
+                            and len(secondary) < 60
+                        )
+                        if is_primary or keep_secondary:
+                            dedup_key = (
+                                role,
+                                int(round(rect.x / 4)),
+                                int(round(rect.y / 4)),
+                                int(round(rect.w / 4)),
+                                int(round(rect.h / 4)),
                             )
-                            idx = len(candidates)
-                            candidates.append(
-                                Candidate(
-                                    cid=f"c{idx}",
-                                    index=idx,
+                            if dedup_key not in seen_keys:
+                                seen_keys.add(dedup_key)
+                                lx = max(0.0, rect.x - wb.x)
+                                ly = max(0.0, rect.y - wb.y)
+                                local_rect = Rect(lx, ly, min(rect.w, wb.w - lx), min(rect.h, wb.h - ly))
+                                nx = max(0, min(1000, int(round((local_rect.cx / max(1.0, wb.w)) * 1000))))
+                                ny = max(0, min(1000, int(round((local_rect.cy / max(1.0, wb.h)) * 1000))))
+                                short_role = (subrole or role).removeprefix("AX") or "Control"
+                                is_secure = (
+                                    role == "AXSecureTextField"
+                                    or subrole == "AXSecureTextField"
+                                    or "password" in label.lower()
+                                    or "passcode" in label.lower()
+                                    or "密码" in label
+                                )
+                                cand = Candidate(
+                                    cid="c0",
+                                    index=0,
                                     label=label,
                                     role=short_role,
                                     source="ax",
@@ -208,15 +258,22 @@ def collect_window_candidates(
                                     ax_ref=elem,
                                     is_secure=is_secure,
                                 )
-                            )
+                                if is_primary:
+                                    primary.append(cand)
+                                else:
+                                    secondary.append(cand)
 
-        if depth < 14:
+        if depth < 24:
             children = _ax_attr(AS, elem, "AXChildren") or _ax_attr(AS, elem, "AXVisibleChildren")
             if children:
                 for child in children:
                     queue.append((child, depth + 1))
 
-    return candidates
+    combined = (primary + secondary)[:max_candidates]
+    for idx, cand in enumerate(combined):
+        cand.cid = f"c{idx}"
+        cand.index = idx
+    return combined
 
 
 def read_window_texts(window: WindowInfo, *, max_nodes: int = 350) -> list[str]:

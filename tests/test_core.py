@@ -563,3 +563,100 @@ tags: [finance, alert]
     assert parser.parse_args(["recipe", "list"]).command == "recipe"
     ns_run = parser.parse_args(["recipe", "run", "restock-watcher", "--once"])
     assert ns_run.recipe_action == "run" and ns_run.recipe_id == "restock-watcher" and ns_run.once is True
+
+
+def test_merge_candidates_does_not_swallow_ocr_inside_large_containers() -> None:
+    from reflexdive.mac.ocr import merge_candidates
+
+    # Simulates a Chrome viewport container (`Group`, `LandmarkMain`, `Row`, `Cell`) plus a real button.
+    big_group = Candidate(
+        "c0", 0, "", "Group", "ax", Rect(0, 87, 1280, 773), Rect(0, 87, 1280, 773), 500, 550
+    )
+    big_landmark = Candidate(
+        "c1", 1, "", "LandmarkMain", "ax", Rect(0, 143, 1280, 717), Rect(0, 143, 1280, 717), 500, 580
+    )
+    table_cell = Candidate(
+        "c2", 2, "", "Cell", "ax", Rect(600, 200, 320, 30), Rect(600, 200, 320, 30), 600, 250
+    )
+    real_btn = Candidate(
+        "c3", 3, "Play", "Button", "ax", Rect(20, 400, 80, 32), Rect(20, 400, 80, 32), 46, 480
+    )
+    ocr_items = [
+        Candidate("ocr0", 0, "Big Buck Bunny", "VisibleText", "ocr", Rect(100, 200, 240, 28), Rect(100, 200, 240, 28), 170, 248),
+        Candidate("ocr1", 1, "Export", "VisibleText", "ocr", Rect(720, 205, 60, 20), Rect(720, 205, 60, 20), 585, 250),
+        Candidate("ocr2", 2, "Play", "VisibleText", "ocr", Rect(30, 406, 50, 18), Rect(30, 406, 50, 18), 43, 482),
+    ]
+    merged = merge_candidates([big_group, big_landmark, table_cell, real_btn], ocr_items)
+    labels = [c.label for c in merged]
+    # Inner OCR text inside Group/LandmarkMain/Cell must be preserved; OCR inside real Button is deduped.
+    assert "Big Buck Bunny" in labels
+    assert "Export" in labels
+    assert labels.count("Play") == 1
+
+
+def test_build_candidate_criteria_disambiguates_duplicate_row_buttons() -> None:
+    from reflexdive.client.reflex import _build_candidate_criteria
+
+    cands = [
+        Candidate("c0", 0, "ORD-9407", "VisibleText", "ocr", Rect(20, 200, 90, 20), Rect(20, 200, 90, 20), 50, 250),
+        Candidate("c1", 1, "Berlin", "VisibleText", "ocr", Rect(140, 200, 70, 20), Rect(140, 200, 70, 20), 150, 250),
+        Candidate("c2", 2, "Export", "Button", "ax", Rect(680, 198, 60, 24), Rect(680, 198, 60, 24), 680, 250),
+        Candidate("c3", 3, "ORD-9415", "VisibleText", "ocr", Rect(20, 260, 90, 20), Rect(20, 260, 90, 20), 50, 320),
+        Candidate("c4", 4, "Tokyo", "VisibleText", "ocr", Rect(140, 260, 70, 20), Rect(140, 260, 70, 20), 150, 320),
+        Candidate("c5", 5, "Export", "Button", "ax", Rect(680, 258, 60, 24), Rect(680, 258, 60, 24), 680, 320),
+        Candidate("c6", 6, "Refresh", "Button", "ax", Rect(20, 40, 70, 24), Rect(20, 40, 70, 24), 45, 50),
+    ]
+    criteria = _build_candidate_criteria(cands, "None found")
+    assert "[row: ORD-9407 | Berlin]" in criteria["c2"]
+    assert "[row: ORD-9415 | Tokyo]" in criteria["c5"]
+    # Unique buttons should remain concise without extraneous row annotations.
+    assert "[row:" not in criteria["c6"]
+
+
+def test_reflex_client_strict_schema_cache_salt_422_fallback() -> None:
+    seen_payloads: list[dict[str, Any]] = []
+
+    class StrictApusHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: Any) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen_payloads.append(body)
+            if "cache_salt" in body:
+                raw = json.dumps({"detail": "Invalid request"}).encode()
+                self.send_response(422)
+            else:
+                raw = json.dumps(
+                    {
+                        "model": body["model"],
+                        "answers": {
+                            "ok": {"type": "noul", "noul": 0.99, "probabilities": {"false": 0.01, "true": 0.99}}
+                        },
+                        "usage": {"latency_ms": 62.1},
+                    }
+                ).encode()
+                self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), StrictApusHandler)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        client = ReflexClient(f"http://127.0.0.1:{port}", model="APUS-Reflex-2.1-Think-S", protocol="apus")
+        q = {"ok": {"type": "noul", "instructions": "Is this ready?"}}
+        r1 = client.ask(state="ready", questions=q, cache_salt="salt-1")
+        assert r1.prob("ok") == 0.99
+        assert client._supports_cache_salt is False
+        assert len(seen_payloads) == 2 and "cache_salt" in seen_payloads[0] and "cache_salt" not in seen_payloads[1]
+
+        # Subsequent call remembers incompatibility and omits cache_salt directly (1 round-trip).
+        r2 = client.ask(state="ready", questions=q, cache_salt="salt-2")
+        assert r2.prob("ok") == 0.99
+        assert len(seen_payloads) == 3 and "cache_salt" not in seen_payloads[2]
+    finally:
+        srv.shutdown()
+        srv.server_close()

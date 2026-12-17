@@ -29,7 +29,7 @@ def extract_ocr_candidates(
     frame: CapturedFrame,
     *,
     accurate: bool = True,
-    max_items: int = 120,
+    max_items: int = 200,
 ) -> list[Candidate]:
     """Run Apple Vision OCR on a CapturedFrame and return top-left-aligned Candidates.
 
@@ -131,9 +131,31 @@ def merge_candidates(
             )
         )
 
+    _NON_ABSORBING_ROLES = {
+        "Group",
+        "WebArea",
+        "ScrollArea",
+        "SplitGroup",
+        "Toolbar",
+        "List",
+        "Table",
+        "Outline",
+        "LayoutArea",
+        "GenericContainer",
+        "Document",
+        "Row",
+        "Cell",
+    }
+
     for ocr in ocr_candidates:
         matched_ax = None
         for ax_c in merged:
+            if ax_c.source == "ocr":
+                continue
+            if ax_c.role in _NON_ABSORBING_ROLES or ax_c.role.startswith("Landmark"):
+                continue
+            if ax_c.local_rect.h > 140 or ax_c.local_rect.w > 640:
+                continue
             if ax_c.local_rect.contains(ocr.local_rect.cx, ocr.local_rect.cy):
                 matched_ax = ax_c
                 break

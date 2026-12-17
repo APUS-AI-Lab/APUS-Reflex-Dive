@@ -141,7 +141,7 @@ def annotate_candidates_som(
     frame: CapturedFrame,
     candidates: list[Candidate],
     *,
-    max_tags: int = 80,
+    max_tags: int = 220,
 ) -> Image.Image:
     """Draw crisp, non-obstructive Set-of-Marks `[idx]` tags onto a copy of the frame.
 
@@ -152,6 +152,8 @@ def annotate_candidates_som(
     draw = ImageDraw.Draw(img)
     font = ImageFont.load_default()
     w, h = img.size
+    dense = len(candidates) > 60
+    th = 11 if dense else 13
 
     for cand in candidates[:max_tags]:
         x1, y1, x2, y2 = frame.local_rect_to_image(cand.local_rect)
@@ -161,15 +163,14 @@ def annotate_candidates_som(
         y2 = max(y1 + 1, min(h - 1, y2))
 
         outline = (255, 72, 66) if cand.is_secure else (0, 198, 255)
-        draw.rectangle([x1, y1, x2, y2], outline=outline, width=2)
+        draw.rectangle([x1, y1, x2, y2], outline=outline, width=1 if dense else 2)
 
         tag = str(cand.index)
-        tw = max(14, len(tag) * 7 + 6)
-        th = 13
+        tw = max(12 if dense else 14, len(tag) * 6 + (4 if dense else 6))
         tx = max(0, min(w - tw, x1))
-        ty = max(0, y1 - th) if y1 >= th else y1
+        ty = y1 if dense else (max(0, y1 - th) if y1 >= th else y1)
         draw.rectangle([tx, ty, tx + tw, ty + th], fill=(15, 23, 42))
-        draw.text((tx + 3, ty + 1), tag, fill=(255, 255, 255), font=font)
+        draw.text((tx + 2, ty), tag, fill=(255, 255, 255), font=font)
     return img
 
 
@@ -177,9 +178,41 @@ def _build_candidate_criteria(
     candidates: list[Candidate],
     none_desc: str,
 ) -> dict[str, str]:
+    capped = candidates[:MAX_CANDIDATES]
+    label_counts: dict[str, int] = {}
+    for c in capped:
+        key = " ".join(c.label.split()).lower()
+        label_counts[key] = label_counts.get(key, 0) + 1
+
     criteria: dict[str, str] = {"NONE": none_desc}
-    for cand in candidates[:MAX_CANDIDATES]:
-        criteria[cand.cid] = cand.prompt_line()
+    for cand in capped:
+        line = cand.prompt_line()
+        key = " ".join(cand.label.split()).lower()
+        if not key or label_counts.get(key, 0) >= 2:
+            # Attach concise same-row left-side neighbor labels so duplicate row buttons
+            # (e.g. 22x "Export" / "Edit" in a table) are unambiguously grounded.
+            tol = max(12.0, cand.local_rect.h * 0.85)
+            neighbors = [
+                other
+                for other in capped
+                if other.cid != cand.cid
+                and other.label.strip()
+                and abs(other.local_rect.cy - cand.local_rect.cy) <= tol
+                and other.local_rect.cx < cand.local_rect.cx
+            ]
+            neighbors.sort(key=lambda o: o.local_rect.x)
+            row_parts: list[str] = []
+            seen_txt: set[str] = set()
+            for nb in neighbors:
+                txt = " ".join(nb.label.split())[:32]
+                if txt and txt.lower() != key and txt.lower() not in seen_txt:
+                    seen_txt.add(txt.lower())
+                    row_parts.append(txt)
+                if len(row_parts) >= 4:
+                    break
+            if row_parts:
+                line = f"{line} [row: {' | '.join(row_parts)}]"
+        criteria[cand.cid] = line
     return criteria
 
 
@@ -219,6 +252,7 @@ class ReflexClient:
         self.max_edge = max_edge
         self.jpeg_quality = jpeg_quality
         self.draw_som_tags = draw_som_tags
+        self._supports_cache_salt = True
         self._local = threading.local()
 
     @staticmethod
@@ -539,7 +573,7 @@ class ReflexClient:
             path = "/v1/decisions"
 
         else:
-            # Default: APUS-Reflex vLLM `/v1/systemone`
+            # Default: APUS-Reflex `/v1/systemone`
             payload = {
                 "model": self.model,
                 "state": state,
@@ -547,11 +581,24 @@ class ReflexClient:
             }
             if images:
                 payload["images"] = images
-            if cache_salt:
+            if cache_salt and self._supports_cache_salt:
                 payload["cache_salt"] = cache_salt
             path = "/v1/systemone"
 
-        reply, ms = self._request_json("POST", path, payload, extra_headers=extra_headers)
+        try:
+            reply, ms = self._request_json("POST", path, payload, extra_headers=extra_headers)
+        except ReflexError as exc:
+            if (
+                self.protocol == "apus"
+                and "cache_salt" in payload
+                and "HTTP 422" in str(exc)
+            ):
+                # Strict APUS-Reflex-2.1-Think-S / Loop schemas reject extra fields like cache_salt.
+                self._supports_cache_salt = False
+                payload = {k: v for k, v in payload.items() if k != "cache_salt"}
+                reply, ms = self._request_json("POST", path, payload, extra_headers=extra_headers)
+            else:
+                raise
         answers = self._normalize_answers(reply, questions)
         return ReflexResponse(
             answers=answers,
