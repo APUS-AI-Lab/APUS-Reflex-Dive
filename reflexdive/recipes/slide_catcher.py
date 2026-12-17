@@ -9,10 +9,14 @@ entry into `<out>/notes.md`.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
+
+from PIL import ImageChops
 
 from ..client.reflex import ReflexClient
 from ..config import Config
@@ -23,7 +27,7 @@ from ..mac.ocr import extract_ocr_candidates
 from ..mac.overlay import notify_macos
 from ..types import CapturedFrame
 
-SKIP_CATEGORIES = {"talking_head", "other"}
+SAVE_CATEGORIES = {"slide", "chart_diagram", "qr_code", "code_demo", "summary"}
 
 
 @dataclass
@@ -43,6 +47,8 @@ class CatchResult:
     saved: list[CatchEntry] = field(default_factory=list)
     checks: int = 0
     skipped_static: int = 0
+    skipped_duplicate: int = 0
+    ocr_gaps: int = 0
 
 
 def _append_markdown_note(notes_path: Path, entry: CatchEntry, window_label: str) -> None:
@@ -66,6 +72,8 @@ def _append_markdown_note(notes_path: Path, entry: CatchEntry, window_label: str
         for text in entry.ocr_lines[:20]:
             lines.append(f"- {text}")
         lines.append("")
+    else:
+        lines.append("*OCR unavailable — refer to the saved image.*")
     lines.append("---\n")
     with notes_path.open("a", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -84,9 +92,12 @@ def run_catch(
     value_threshold: float = 0.60,
     once: bool = False,
     max_checks: int = 0,
+    max_seconds: float = 0,
     notify: bool = True,
     log: Callable[[str], None] = print,
 ) -> CatchResult:
+    if not math.isfinite(max_seconds) or max_seconds < 0:
+        raise ValueError("max_seconds must be a finite non-negative duration")
     window = resolve_target_window(window_query)
     label = window.display_label if window else "Primary Display"
     out = Path(out_dir).expanduser().resolve()
@@ -97,12 +108,16 @@ def run_catch(
 
     prev_saved: CapturedFrame | None = None
     prev_seen: CapturedFrame | None = None
-    saved: list[CatchEntry] = []
-    checks = 0
-    skipped_static = 0
+    result = CatchResult(notes_path=notes_path)
+    previews = {}
+    deadline = time.monotonic() + max_seconds if max_seconds > 0 else None
+
+    def pause() -> None:
+        remaining = deadline - time.monotonic() if deadline is not None else interval
+        time.sleep(max(0, min(interval, remaining)))
 
     with PerceptionSession(window, cfg, once=once, candidates=False, log=log, ordered=True) as session:
-        while True:
+        while deadline is None or time.monotonic() < deadline:
             snap = session.capture()
             if session.discontinuous:
                 prev_seen = None
@@ -111,36 +126,57 @@ def run_catch(
                 prev_seen.image if prev_seen else None, snap.frame.image, color=session.active
             )
             if prev_seen is not None and diff < min_diff and not once:
-                skipped_static += 1
-                time.sleep(interval)
+                result.skipped_static += 1
+                pause()
                 continue
 
-            checks += 1
+            result.checks += 1
             changed_p, value_p, category, cat_conf, resp = client.decide_slide(
                 curr_frame=snap.frame,
                 prev_frame=prev_saved,
                 focus_hint=focus_hint,
             )
             should_save = (
-                changed_p >= change_threshold
-                and value_p >= value_threshold
-                and category not in SKIP_CATEGORIES
+                changed_p >= change_threshold and value_p >= value_threshold and category in SAVE_CATEGORIES
             )
+            if should_save:
+                try:
+                    ocr_cands = extract_ocr_candidates(snap.frame, accurate=True, max_items=40)
+                    ocr_lines = [c.label for c in ocr_cands if c.label]
+                except Exception as exc:
+                    log(f"[catch] OCR failed ({type(exc).__name__})")
+                    ocr_lines = []
+                image = snap.frame.image
+                # The stream and a fallback snapshot can round the same colors differently.
+                # Require matching OCR too, so a small but important text change survives.
+                key = (
+                    (image.size, tuple(ocr_lines)) if ocr_lines else hashlib.sha256(image.tobytes()).digest()
+                )
+                preview = image.convert("RGB").resize((96, 64))
+                previous = previews.setdefault(key, [])
+                if any(
+                    all(hi <= 2 for _, hi in ImageChops.difference(preview, old).getextrema())
+                    for old in previous
+                ):
+                    result.skipped_duplicate += 1
+                    should_save = False
+                else:
+                    previous.append(preview)
             log(
-                f"[catch #{checks}] save={should_save} cat={category} ({cat_conf:.2f}) "
+                f"[catch #{result.checks}] save={should_save} cat={category} ({cat_conf:.2f}) "
                 f"changed={changed_p:.3f} value={value_p:.3f} diff={diff:.3f} [{resp.latency_ms:.0f}ms]"
             )
 
             if should_save:
-                idx = len(saved) + 1
+                idx = len(result.saved) + 1
                 stamp = dt.datetime.now().strftime("%H%M%S")
                 img_path = out / f"slide_{idx:03d}_{category}_{stamp}.png"
                 while img_path.exists():
                     idx += 1
                     img_path = out / f"slide_{idx:03d}_{category}_{stamp}.png"
                 snap.frame.image.save(img_path, format="PNG")
-                ocr_cands = extract_ocr_candidates(snap.frame, accurate=True, max_items=40)
-                ocr_lines = [c.label for c in ocr_cands if c.label]
+                if not ocr_lines:
+                    result.ocr_gaps += 1
                 entry = CatchEntry(
                     index=idx,
                     image_path=img_path,
@@ -151,7 +187,7 @@ def run_catch(
                     ocr_lines=ocr_lines,
                 )
                 _append_markdown_note(notes_path, entry, label)
-                saved.append(entry)
+                result.saved.append(entry)
                 prev_saved = snap.frame
                 log(f"[catch] Saved #{idx:02d} -> {img_path.name} ({len(ocr_lines)} OCR lines)")
                 if notify:
@@ -163,11 +199,7 @@ def run_catch(
                     )
 
             prev_seen = snap.frame
-            if once or (max_checks > 0 and checks >= max_checks):
-                return CatchResult(
-                    notes_path=notes_path,
-                    saved=saved,
-                    checks=checks,
-                    skipped_static=skipped_static,
-                )
-            time.sleep(interval)
+            if once or (max_checks > 0 and result.checks >= max_checks):
+                break
+            pause()
+    return result
