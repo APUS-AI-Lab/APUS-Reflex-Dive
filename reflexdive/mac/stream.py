@@ -240,17 +240,28 @@ class WindowStream:
                 if selected and time.monotonic() - selected.captured_at <= _MAX_AGE:
                     return replace(selected, gap=ordered and selected.seq != after_seq + 1)
             # Static streams may emit no complete frames. Never replay a stale image.
-            started = time.monotonic()
-            frame = capture.capture_window(window, max_edge=self.max_edge)
-            if (
-                _live(window) != (window, scale)
-                or frame.bounds != window.bounds
-                or not frame.window
-                or not frame.window.on_screen
-                or frame.window.pid != window.pid
-                or frame.window.window_id != window.window_id
-            ):
-                raise CaptureError("Window changed during screenshot")
+            for attempt in range(2):
+                started = time.monotonic()
+                frame = capture.capture_window(window, max_edge=self.max_edge)
+                current, current_scale = _live(window)
+                if (
+                    not frame.window
+                    or frame.window.pid != window.pid
+                    or frame.window.window_id != window.window_id
+                ):
+                    raise CaptureError("Window owner changed during screenshot")
+                if (
+                    (current, current_scale) == (window, scale)
+                    and frame.bounds == window.bounds
+                    and frame.window.on_screen
+                ):
+                    break
+                if attempt or self._closed:
+                    raise CaptureError("Window changed during screenshot")
+                # A moving window may straddle two layouts. Drop the sample and
+                # rebind once, never reuse a screenshot or retry an action.
+                window, scale = current, current_scale
+                self._reset(window, scale)
             with self._cv:
                 if self._closed:
                     raise CaptureError("Closed window stream")

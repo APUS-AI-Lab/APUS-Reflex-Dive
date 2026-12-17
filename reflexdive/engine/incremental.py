@@ -12,7 +12,7 @@ from ..mac.ocr import extract_ocr_candidates
 from ..types import Candidate, CapturedFrame, Rect
 
 _BAND = 32  # image pixels, with an extra band of context on either side
-_MAX_ITEMS = 120  # Vision adapter's default cap
+_MAX_ITEMS = 120  # Conservative partial-update limit; dense screens use full Vision.
 
 
 class _Text(NamedTuple):

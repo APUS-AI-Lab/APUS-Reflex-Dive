@@ -113,6 +113,15 @@ class PerceptionSession:
         """Call only after the recipe has decided to process this frame."""
         if not self.active or not self.candidates:
             return
+        if self.streaming and not self._fallback:
+            # Stream frames are change signals. For actions use the same snapshot
+            # producer for both the model input and the pre-press identity check.
+            canonical = sense(snap.frame.window, max_edge=self.cfg.max_edge, collect_candidates=False)
+            self._check(canonical.frame.window)
+            if canonical.frame.window != snap.frame.window:
+                raise CaptureError("Window changed while preparing action")
+            snap.frame = canonical.frame
+            snap.capture_ms += canonical.capture_ms
         if self.ocr is None:
             snap.candidates, snap.ax_ms, snap.ocr_ms = default_source().collect_candidates(
                 snap.frame, use_ocr=self.cfg.use_ocr
@@ -137,8 +146,9 @@ class PerceptionSession:
             not fresh.frame.window.on_screen
             or fresh.frame.window != frame.window
             or fresh.frame.bounds != frame.bounds
-            or fresh.frame.image != frame.image
+            or fresh.frame.image.size != frame.image.size
         ):
+            self.log("[vision] Window geometry, title or visibility changed")
             return None
         matches = [
             c
@@ -149,6 +159,14 @@ class PerceptionSession:
             and c.source == target.source
         ]
         if len(matches) != 1 or matches[0].ax_ref is None or matches[0].is_secure:
+            self.log("[vision] Target identity, availability or security changed")
+            return None
+        if fresh.frame.image != frame.image:
+            from PIL import ImageChops
+
+            diff = ImageChops.difference(fresh.frame.image, frame.image)
+            delta = diff.getbbox()
+            self.log(f"[vision] Frame changed during decision, differing area={delta}")
             return None
         return matches[0]
 

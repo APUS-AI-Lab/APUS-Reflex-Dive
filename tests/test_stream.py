@@ -171,3 +171,12 @@ def test_title_changed_during_wait(session, monkeypatch):
     session._publish(Image.new("RGB", (64, 40)), time.monotonic(), 1)
     item = session.read()
     assert item.frame.window == next_window and item.generation == 2 and item.fallback
+
+
+def test_fallback_discards_transient_geometry(session, monkeypatch):
+    win = session.window
+    good = CapturedFrame(Image.new("RGB", (64, 40)), win.bounds, win)
+    frames = iter([replace(good, bounds=Rect(9, 8, 64, 40)), good])
+    monkeypatch.setattr(mod.capture, "capture_window", lambda window, max_edge: next(frames))
+    result = session.read()
+    assert result.generation == 2 and result.frame is good and result.gap

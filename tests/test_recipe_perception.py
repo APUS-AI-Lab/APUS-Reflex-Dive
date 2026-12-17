@@ -30,6 +30,7 @@ def snap(image, targets=None):
 def fake(monkeypatch):
     for module in (watchdog, sweeper, slide_catcher):
         monkeypatch.setattr(module, "resolve_target_window", lambda _: WIN)
+    monkeypatch.setattr(p, "sense", lambda *a, **kw: snap(frame()))
     camera = Mock()
     monkeypatch.setattr(stream, "WindowStream", Mock(return_value=camera))
     camera.read.side_effect = [stream.StreamFrame(frame(), i, 1, False, i) for i in range(1, 9)]
@@ -135,7 +136,7 @@ def test_sweep_with_changed_pixels_blocks_even_when_mouse_requested(fake, monkey
     source = Mock()
     source.collect_candidates.return_value = ([BUTTON], 1, 2)
     monkeypatch.setattr(p, "default_source", lambda: source)
-    monkeypatch.setattr(p, "sense", lambda *a, **kw: snap(frame("black"), [BUTTON]))
+    monkeypatch.setattr(p, "sense", Mock(side_effect=[snap(frame()), snap(frame("black"), [BUTTON])]))
     result = sweeper.run_sweep(
         client, Config(stream_capture=True), max_checks=1, show_halo=False, allow_mouse=True
     )
@@ -214,3 +215,29 @@ def test_continuous_updates_periodically_refresh_ocr(monkeypatch):
         for _ in range(5):
             session.enrich(snap(frame()))
         assert [c.kwargs["force"] for c in session.ocr.extract.call_args_list] == [False] * 4 + [True]
+
+
+def test_window_change_during_snapshot_vetoes_decision(fake, monkeypatch):
+    changed = replace(frame(), window=replace(WIN, title="changed"))
+    monkeypatch.setattr(p, "sense", lambda *a, **kw: snap(changed))
+    with p.PerceptionSession(
+        WIN, Config(stream_capture=True), once=False, candidates=True, log=print
+    ) as session:
+        with pytest.raises(p.CaptureError):
+            session.enrich(session.capture())
+
+
+def test_decision_and_click_use_same_snapshot_producer(fake, monkeypatch):
+    source = Mock()
+    source.collect_candidates.return_value = ([BUTTON], 0, 0)
+    monkeypatch.setattr(p, "default_source", lambda: source)
+    sensor = Mock(side_effect=[snap(frame((232,) * 3)), snap(frame((233,) * 3), [BUTTON])])
+    monkeypatch.setattr(p, "sense", sensor)
+    with p.PerceptionSession(
+        WIN, Config(stream_capture=True), once=False, candidates=True, log=print
+    ) as session:
+        first = session.capture()
+        session.enrich(first)
+        assert first.frame.image.getpixel((0, 0)) == (232,) * 3
+        assert fake.read.call_count == 1
+        assert session._revalidate(first.frame, BUTTON) is None

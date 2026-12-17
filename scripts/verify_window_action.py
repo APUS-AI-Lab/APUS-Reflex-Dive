@@ -56,6 +56,9 @@ def fixture(pipe):
                 cmd = pipe.recv()
                 if cmd == "arm":
                     due = time.monotonic() + 4
+                elif cmd == "toggle":
+                    button.setEnabled_(not button.isEnabled())
+                    label.setStringValue_("Review ready" if button.isEnabled() else "Processing…")
                 elif cmd == "resize":
                     window.setContentSize_(F.NSMakeSize(650, 350))
                 elif cmd == "change":
@@ -77,7 +80,7 @@ def fixture(pipe):
     app.run()
 
 
-def run(output):
+def run(output, transitions=False):
     from reflexdive.mac.capture import CaptureError
 
     ctx = multiprocessing.get_context("spawn")
@@ -107,6 +110,26 @@ def run(output):
         cfg = replace(
             load_config(), stream_capture=True, incremental_ocr=True, use_ocr=True, allow_mouse_fallback=False
         )
+        if transitions:
+            from PIL import ImageChops
+
+            from reflexdive.mac.capture import capture_window
+
+            report["transitions"] = []
+            with PerceptionSession(win, cfg, once=False, candidates=True, log=print) as session:
+                session.capture()
+                for i in range(8):
+                    command("toggle")
+                    first = session.capture()
+                    session.enrich(first)
+                    time.sleep(0.3)
+                    last = capture_window(win, max_edge=cfg.max_edge)
+                    diff = ImageChops.difference(first.frame.image, last.image).getbbox()
+                    report["transitions"].append(dict(enabled=i % 2 == 0, delta=diff))
+            report["passed"] = all(not r["delta"] for r in report["transitions"])
+            if not report["passed"]:
+                raise SystemExit(1)
+            return
         model = make_client(cfg)
         report["model"] = cfg.reflex_model
         front = frontmost_app_name()
@@ -195,4 +218,10 @@ def run(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, type=Path)
-    run(parser.parse_args().output)
+    parser.add_argument(
+        "--transitions",
+        action="store_true",
+        help="Local comparison of immediate vs settled button states without clicks or model calls",
+    )
+    args = parser.parse_args()
+    run(args.output, args.transitions)

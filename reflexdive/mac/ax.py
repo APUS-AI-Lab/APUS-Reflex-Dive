@@ -198,7 +198,14 @@ def collect_window_candidates(
                     is_structural_container = (
                         role in CONTAINER_ROLES
                         or subrole.startswith("AXLandmark")
-                        or subrole in ("AXDocument", "AXGenericContainer", "AXApplicationMain", "AXApplicationBanner", "AXApplicationNavigation")
+                        or subrole
+                        in (
+                            "AXDocument",
+                            "AXGenericContainer",
+                            "AXApplicationMain",
+                            "AXApplicationBanner",
+                            "AXApplicationNavigation",
+                        )
                         or area_ratio >= 0.25
                         or (rect.w >= wb.w * 0.80 and rect.h >= wb.h * 0.25)
                     )
@@ -213,7 +220,8 @@ def collect_window_candidates(
                         is_primary = (
                             role in INTERACTIVE_ROLES
                             or (not is_secondary and "AXPress" in actions and not is_group_wrapper)
-                            or subrole in ("AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXSecureTextField")
+                            or subrole
+                            in ("AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXSecureTextField")
                         )
                         keep_secondary = (
                             is_secondary

@@ -70,6 +70,7 @@ def run_sweep(
     with PerceptionSession(window, cfg, once=once, candidates=True, log=log, ordered=False) as session:
         while True:
             snap = session.capture()
+            signal_frame = snap.frame
             if session.discontinuous:
                 prev_frame = None
             diff = frame_diff_score(
@@ -134,7 +135,7 @@ def run_sweep(
                 safety=verdict,
                 sweeps_total=sweeps_total,
             )
-            prev_frame = snap.frame
+            prev_frame = signal_frame
             if once or (max_checks > 0 and checks >= max_checks):
                 return last_result
             time.sleep(interval)
