@@ -1,0 +1,787 @@
+"""Lightweight loopback API & static server powering the native macOS Popover & `rdive ui`.
+
+Binds strictly to 127.0.0.1 with an optional per-launch bearer token when hosted inside
+the native Swift `WKWebView` popover shell. Manages live background recipes (`watch`,
+`voice`, `sweep`, `catch`, `bridge`), one-shot actions (`point`, `do`), real-time
+health & Apple Silicon MLX checks, and persistent `~/.reflexdive/config.toml` updates.
+"""
+
+from __future__ import annotations
+
+import collections
+import datetime as dt
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from .. import __version__
+from ..audio.stt import find_local_model_dir
+from ..client.mlx_local import MLXReflexClient, detect_apple_silicon_profile
+from ..client.planner import SlowBrainPlanner, provider_dicts
+from ..config import DEFAULT_CONFIG_PATH, load_config, save_config
+from ..engine.loop import make_client
+from ..mac.ax import is_trusted as ax_is_trusted
+from ..mac.capture import list_windows, screen_recording_granted
+from ..recipes.dual_brain import run_do
+from ..recipes.point_guide import run_point
+from ..recipes.slide_catcher import run_catch
+from ..recipes.sweeper import run_sweep
+from ..recipes.watchdog import run_watch
+from ..recipes.yaml_loader import (
+    find_community_recipe,
+    import_community_recipe,
+    list_community_recipes,
+    recipe_to_cli_args,
+)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+MIME_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+}
+
+
+class UIRuntime:
+    """Thread-safe controller for active background recipes and live event feed."""
+
+    def __init__(self, *, auth_token: str | None = None):
+        self.auth_token = auth_token
+        self._lock = threading.Lock()
+        self._procs: dict[str, dict[str, Any]] = {}
+        self._events: collections.deque[dict[str, Any]] = collections.deque(maxlen=40)
+        self._last_health: dict[str, Any] = {"ok": False, "ms": 0.0, "models": [], "checked_at": 0.0}
+        self._voice_install: dict[str, Any] = {"status": "idle", "detail": ""}
+        self._log_event("system", "green", "Reflex Dive 已就绪", f"v{__version__}")
+
+    def _log_event(
+        self,
+        source: str,
+        level: str,
+        title: str,
+        detail: str = "",
+        ms: float | None = None,
+    ) -> None:
+        item = {
+            "id": secrets.token_hex(4),
+            "time": dt.datetime.now().strftime("%H:%M:%S"),
+            "source": source,
+            "level": level,  # "green" | "amber" | "red" | "cyan"
+            "title": title,
+            "detail": detail,
+            "ms": round(ms, 1) if ms is not None else None,
+        }
+        with self._lock:
+            self._events.appendleft(item)
+
+    def _prune_procs(self) -> None:
+        dead: list[str] = []
+        for name, info in self._procs.items():
+            proc = info.get("proc")
+            if proc is not None and proc.poll() is not None:
+                dead.append(name)
+        for name in dead:
+            info = self._procs.pop(name, None)
+            if info:
+                self._events.appendleft(
+                    {
+                        "id": secrets.token_hex(4),
+                        "time": dt.datetime.now().strftime("%H:%M:%S"),
+                        "source": name,
+                        "level": "cyan",
+                        "title": f"{name} finished",
+                        "detail": info.get("summary", ""),
+                        "ms": None,
+                    }
+                )
+
+    def active_recipes(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            self._prune_procs()
+            return {
+                name: {
+                    "started_at": info["started_at"],
+                    "summary": info["summary"],
+                    "pid": info["proc"].pid,
+                }
+                for name, info in self._procs.items()
+            }
+
+    def start_background(self, name: str, args: list[str], summary: str) -> dict[str, Any]:
+        self.stop_background(name, silent=True)
+        env = os.environ.copy()
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "reflexdive", *args],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        with self._lock:
+            self._procs[name] = {
+                "proc": proc,
+                "started_at": dt.datetime.now().strftime("%H:%M:%S"),
+                "summary": summary,
+            }
+        self._log_event(name, "green", f"Started {name}", summary)
+        return {"ok": True, "name": name, "pid": proc.pid, "summary": summary}
+
+    def stop_background(self, name: str, *, silent: bool = False) -> dict[str, Any]:
+        with self._lock:
+            info = self._procs.pop(name, None)
+        if info is not None:
+            proc = info["proc"]
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            if not silent:
+                self._log_event(name, "cyan", f"Stopped {name}", info.get("summary", ""))
+            return {"ok": True, "stopped": name}
+        return {"ok": True, "stopped": None}
+
+    def stop_all(self) -> dict[str, Any]:
+        with self._lock:
+            names = list(self._procs.keys())
+        for name in names:
+            self.stop_background(name, silent=True)
+        if names:
+            self._log_event("system", "cyan", "Stopped all recipes", ", ".join(names))
+        return {"ok": True, "stopped": names}
+
+    def get_status(self, *, check_health: bool = False) -> dict[str, Any]:
+        cfg = load_config()
+        now = time.monotonic()
+        if check_health or (now - float(self._last_health.get("checked_at", 0.0)) > 12.0):
+            client = make_client(cfg)
+            ok, models, ms = client.health()
+            self._last_health = {
+                "ok": ok,
+                "models": models,
+                "ms": round(ms, 1),
+                "checked_at": now,
+            }
+
+        prof = detect_apple_silicon_profile()
+        stt_dir = find_local_model_dir(cfg.speech_model)
+        import importlib.util
+
+        voice_runtime_ok = (
+            importlib.util.find_spec("onnx_asr") is not None
+            and importlib.util.find_spec("sounddevice") is not None
+        )
+        try:
+            import Vision  # noqa: F401
+
+            vision_ok = True
+        except Exception:
+            vision_ok = False
+
+        with self._lock:
+            self._prune_procs()
+            events = list(self._events)
+            voice_install = dict(self._voice_install)
+
+        return {
+            "version": __version__,
+            "config_path": str(DEFAULT_CONFIG_PATH),
+            "config": {
+                "backend": cfg.backend,
+                "reflex_url": cfg.reflex_url,
+                "reflex_model": cfg.reflex_model,
+                "remote_protocol": cfg.remote_protocol,
+                "has_api_key": bool(cfg.api_key),
+                "mlx_mode": cfg.mlx_mode,
+                "mlx_url": cfg.mlx_url,
+                "mlx_model": cfg.mlx_model,
+                "ollama_url": cfg.ollama_url,
+                "ollama_model": cfg.ollama_model,
+                "planner_provider": cfg.planner_provider,
+                "planner_resolved": SlowBrainPlanner(cfg).resolved_provider(),
+                "planner_url": cfg.planner_url,
+                "planner_model": cfg.planner_model,
+                "risk_threshold": cfg.risk_threshold,
+                "block_threshold": cfg.block_threshold,
+                "draw_som_tags": cfg.draw_som_tags,
+                "use_ocr": cfg.use_ocr,
+                "allow_mouse_fallback": cfg.allow_mouse_fallback,
+            },
+            "providers": provider_dicts(cfg),
+            "health": {
+                "ok": self._last_health["ok"],
+                "models": self._last_health["models"],
+                "ms": self._last_health["ms"],
+            },
+            "hardware": {
+                "is_apple_silicon": prof.is_apple_silicon,
+                "chip": prof.chip,
+                "memory_gb": prof.memory_gb,
+                "mlx_installed": prof.mlx_installed,
+                "mlx_vlm_installed": prof.mlx_vlm_installed,
+                "recommended_model": prof.recommended_model,
+            },
+            "permissions": {
+                "screen_recording": screen_recording_granted(),
+                "accessibility": ax_is_trusted(),
+                "apple_vision": vision_ok,
+                "voice_runtime": voice_runtime_ok,
+                "local_whisper": bool(voice_runtime_ok and stt_dir is not None),
+                "whisper_weights": stt_dir is not None,
+                "whisper_path": str(stt_dir) if stt_dir else "",
+                "voice_install": voice_install,
+            },
+            "active": self.active_recipes(),
+            "events": events,
+        }
+
+    def get_recipes(self) -> list[dict[str, Any]]:
+        return [r.to_dict() for r in list_community_recipes()]
+
+    def get_windows(self) -> list[dict[str, Any]]:
+        wins = list_windows(include_untitled=False)
+        return [
+            {
+                "window_id": w.window_id,
+                "app_name": w.app_name,
+                "title": w.title,
+                "label": w.display_label,
+                "width": int(w.bounds.w),
+                "height": int(w.bounds.h),
+            }
+            for w in wins[:18]
+        ]
+
+    def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
+        cfg = load_config()
+        if "backend" in patch and patch["backend"] in ("remote", "mlx", "ollama", "auto"):
+            cfg.backend = str(patch["backend"])
+        if "reflex_url" in patch and str(patch["reflex_url"]).strip():
+            cfg.reflex_url = str(patch["reflex_url"]).strip()
+        if "reflex_model" in patch and str(patch["reflex_model"]).strip():
+            cfg.reflex_model = str(patch["reflex_model"]).strip()
+        if "remote_protocol" in patch and patch["remote_protocol"] in (
+            "auto",
+            "apus",
+            "typesafe",
+            "google",
+            "openai",
+            "openrouter",
+        ):
+            cfg.remote_protocol = str(patch["remote_protocol"])
+        if "api_key" in patch and patch["api_key"] is not None:
+            val = str(patch["api_key"]).strip()
+            if val != "__KEEP__":
+                cfg.api_key = val or None
+        if "mlx_mode" in patch and patch["mlx_mode"] in ("auto", "openai_http", "inprocess"):
+            cfg.mlx_mode = str(patch["mlx_mode"])
+        if "mlx_url" in patch and str(patch["mlx_url"]).strip():
+            cfg.mlx_url = str(patch["mlx_url"]).strip()
+        if "mlx_model" in patch and str(patch["mlx_model"]).strip():
+            cfg.mlx_model = str(patch["mlx_model"]).strip()
+        if "ollama_url" in patch and str(patch["ollama_url"]).strip():
+            cfg.ollama_url = str(patch["ollama_url"]).strip()
+        if "ollama_model" in patch and str(patch["ollama_model"]).strip():
+            cfg.ollama_model = str(patch["ollama_model"]).strip()
+        if "planner_provider" in patch and patch["planner_provider"] in (
+            "auto",
+            "claude",
+            "codex",
+            "gemini",
+            "ollama",
+            "mlx",
+            "openai",
+            "none",
+        ):
+            cfg.planner_provider = str(patch["planner_provider"])
+        if "planner_url" in patch:
+            cfg.planner_url = str(patch["planner_url"] or "").strip()
+        if "planner_model" in patch:
+            cfg.planner_model = str(patch["planner_model"] or "").strip()
+        if "planner_api_key" in patch and patch["planner_api_key"] is not None:
+            pval = str(patch["planner_api_key"]).strip()
+            if pval != "__KEEP__":
+                cfg.planner_api_key = pval or None
+        if "risk_threshold" in patch:
+            cfg.risk_threshold = max(0.15, min(0.75, float(patch["risk_threshold"])))
+        if "block_threshold" in patch:
+            cfg.block_threshold = max(cfg.risk_threshold + 0.05, min(0.98, float(patch["block_threshold"])))
+        if "draw_som_tags" in patch:
+            cfg.draw_som_tags = bool(patch["draw_som_tags"])
+        if "use_ocr" in patch:
+            cfg.use_ocr = bool(patch["use_ocr"])
+        if "allow_mouse_fallback" in patch:
+            cfg.allow_mouse_fallback = bool(patch["allow_mouse_fallback"])
+
+        path = save_config(cfg)
+        self._last_health["checked_at"] = 0.0
+        self._log_event("config", "cyan", "Saved configuration", f"backend={cfg.backend}")
+        return {"ok": True, "path": str(path), "status": self.get_status(check_health=True)}
+
+    def test_engine(self, target: str) -> dict[str, Any]:
+        cfg = load_config()
+        if target == "mlx":
+            client = MLXReflexClient(
+                mlx_url=cfg.mlx_url, model=cfg.mlx_model, mode=cfg.mlx_mode
+            )
+        elif target == "ollama":
+            ol_base = cfg.ollama_url.rstrip("/")
+            ol_v1 = ol_base if ol_base.endswith("/v1") else f"{ol_base}/v1"
+            client = MLXReflexClient(
+                mlx_url=ol_v1, model=cfg.ollama_model, mode="openai_http"
+            )
+        else:
+            cfg_copy = load_config()
+            cfg_copy.backend = "remote"
+            client = make_client(cfg_copy)
+        ok, models, ms = client.health()
+        self._log_event(
+            "engine",
+            "green" if ok else "red",
+            f"Test {target}: {'Connected' if ok else 'Unreachable'}",
+            ", ".join(models) if models else "Check endpoint URL or service",
+            ms=ms if ok else None,
+        )
+        return {"ok": ok, "models": models, "ms": round(ms, 1), "target": target}
+
+    def run_action(self, payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action") or "")
+        window = str(payload.get("window") or "").strip() or None
+        cfg = load_config()
+        client = make_client(cfg)
+
+        if action == "point":
+            query = str(payload.get("query") or "").strip()
+            if not query:
+                return {"ok": False, "error": "Enter what to locate on screen."}
+            res = run_point(
+                client,
+                cfg,
+                query=query,
+                window_query=window,
+                seconds=float(payload.get("seconds", 4.5)),
+                show_halo=True,
+                blocking_halo=False,
+                log=lambda _m: None,
+            )
+            label = res.target.label if res.target else "No match"
+            self._log_event(
+                "point",
+                "cyan" if res.found else "amber",
+                f"Look & Point: {label}",
+                f"conf={res.confidence:.2f} · {res.candidate_count} candidates",
+                ms=res.reflex_ms,
+            )
+            return {
+                "ok": res.found,
+                "found": res.found,
+                "label": label,
+                "confidence": round(res.confidence, 3),
+                "ms": round(res.reflex_ms, 1),
+            }
+
+        if action == "do":
+            goal = str(payload.get("goal") or "").strip()
+            if not goal:
+                return {"ok": False, "error": "Enter a task goal."}
+            res = run_do(
+                client,
+                cfg,
+                goal=goal,
+                window_query=window,
+                show_halo=True,
+                log=lambda _m: None,
+            )
+            lvl = "red" if res.stopped_by_safety else ("green" if res.completed else "amber")
+            self._log_event(
+                "do",
+                lvl,
+                f"Task: {goal[:48]}",
+                res.notes,
+                ms=res.total_ms,
+            )
+            return {
+                "ok": res.completed,
+                "completed": res.completed,
+                "stopped_by_safety": res.stopped_by_safety,
+                "used_slow_planner": res.used_slow_planner,
+                "notes": res.notes,
+                "ms": round(res.total_ms, 1),
+            }
+
+        if action == "watch_toggle":
+            key = str(payload.get("key") or "watch").strip() or "watch"
+            if key in self.active_recipes():
+                return self.stop_background(key)
+            condition = str(payload.get("until") or "").strip()
+            if not condition:
+                return {"ok": False, "error": "Enter a visual watch condition."}
+            then_act = str(payload.get("then") or "").strip()
+            args = ["watch", "--until", condition]
+            if window:
+                args += ["--window", window]
+            if then_act:
+                args += ["--then", then_act]
+            if payload.get("speak"):
+                args.append("--speak")
+            label = str(payload.get("label") or condition[:28])
+            summary = f"{label} · {window or '全屏'}"
+            return self.start_background(key, args, summary)
+
+        if action == "watch_start":
+            condition = str(payload.get("until") or "").strip()
+            if not condition:
+                return {"ok": False, "error": "Enter a visual watch condition."}
+            then_act = str(payload.get("then") or "").strip()
+            args = ["watch", "--until", condition]
+            if window:
+                args += ["--window", window]
+            if then_act:
+                args += ["--then", then_act]
+            if payload.get("speak"):
+                args.append("--speak")
+            summary = f"{window or 'Display'} · until {condition[:36]}"
+            return self.start_background("watch", args, summary)
+
+        if action == "watch_once":
+            condition = str(payload.get("until") or "").strip()
+            if not condition:
+                return {"ok": False, "error": "Enter a visual watch condition."}
+            res = run_watch(
+                client,
+                cfg,
+                condition=condition,
+                window_query=window,
+                then_action=str(payload.get("then") or "").strip(),
+                once=True,
+                notify=False,
+                log=lambda _m: None,
+            )
+            self._log_event(
+                "watch",
+                "green" if res.triggered else "cyan",
+                f"Watch check: {'MATCHED' if res.triggered else 'Not yet'} (p={res.trigger_prob:.2f})",
+                condition[:48],
+                ms=res.reflex_ms,
+            )
+            return {"ok": True, "triggered": res.triggered, "prob": round(res.trigger_prob, 3), "ms": round(res.reflex_ms, 1)}
+
+        if action == "voice_toggle":
+            if "voice" in self.active_recipes():
+                return self.stop_background("voice")
+            args = ["voice", "--loop"]
+            if window:
+                args += ["--window", window]
+            return self.start_background("voice", args, f"Listening -> {window or 'Display'}")
+
+        if action == "sweep_toggle":
+            if "sweep" in self.active_recipes():
+                return self.stop_background("sweep")
+            args = ["sweep"]
+            if window:
+                args += ["--window", window]
+            return self.start_background("sweep", args, f"Guarding {window or 'Display'}")
+
+        if action == "sweep_once":
+            res = run_sweep(client, cfg, window_query=window, once=True, log=lambda _m: None)
+            self._log_event(
+                "sweep",
+                "green" if res.dismissed else "cyan",
+                f"Sweeper: {'Dismissed ' + (res.target.label if res.target else 'popup') if res.dismissed else 'Window clean'}",
+                f"annoyance={res.annoyance_prob:.2f}",
+                ms=res.reflex_ms,
+            )
+            return {"ok": True, "detected": res.detected, "dismissed": res.dismissed, "ms": round(res.reflex_ms, 1)}
+
+        if action == "catch_toggle":
+            if "catch" in self.active_recipes():
+                return self.stop_background("catch")
+            out = str(payload.get("out") or (Path.home() / "Desktop" / "ReflexDive-Captures"))
+            args = ["catch", "--out", out]
+            if window:
+                args += ["--window", window]
+            return self.start_background("catch", args, f"{window or 'Display'} -> {Path(out).name}")
+
+        if action == "catch_once":
+            out = str(payload.get("out") or (Path.home() / "Desktop" / "ReflexDive-Captures"))
+            res = run_catch(client, cfg, window_query=window, out_dir=out, once=True, log=lambda _m: None)
+            saved_n = len(res.saved)
+            self._log_event(
+                "catch",
+                "green" if saved_n else "cyan",
+                f"Slide Catcher: {saved_n} frame(s) archived",
+                str(res.notes_path),
+            )
+            return {"ok": True, "saved": saved_n, "notes_path": str(res.notes_path)}
+
+        if action == "run_recipe":
+            recipe_id = str(payload.get("recipe_id") or "").strip()
+            rec = find_community_recipe(recipe_id)
+            if rec is None:
+                return {"ok": False, "error": f"未找到社区场景：{recipe_id}"}
+            if rec.kind in ("point", "do"):
+                sub_payload = (
+                    {"action": "point", "query": rec.query, "window": window or rec.window}
+                    if rec.kind == "point"
+                    else {"action": "do", "goal": rec.goal, "window": window or rec.window}
+                )
+                return self.run_action(sub_payload)
+            proc_key = f"recipe:{rec.id}"
+            if proc_key in self.active_recipes():
+                return self.stop_background(proc_key)
+            cli_args = recipe_to_cli_args(rec, window_override=window or rec.window or None)
+            summary = f"{rec.title} · {window or rec.window or '全屏'}"
+            return self.start_background(proc_key, cli_args, summary)
+
+        if action == "import_recipe":
+            yaml_text = str(payload.get("yaml_text") or "").strip()
+            if not yaml_text:
+                return {"ok": False, "error": "请粘贴或选择有效的 YAML 场景内容"}
+            rec = import_community_recipe(yaml_text=yaml_text)
+            self._log_event("recipe", "green", f"已导入 YAML 场景：{rec.title}", rec.id)
+            return {"ok": True, "recipe": rec.to_dict(), "recipes": self.get_recipes()}
+
+        if action == "bridge_toggle":
+            if "bridge" in self.active_recipes():
+                return self.stop_background("bridge")
+            port = int(payload.get("port", 8787))
+            return self.start_background("bridge", ["bridge", "--port", str(port)], f"127.0.0.1:{port}/v1/decisions")
+
+        if action == "stop_recipe":
+            return self.stop_background(str(payload.get("name") or ""))
+
+        if action == "stop_all":
+            return self.stop_all()
+
+        if action == "open_privacy":
+            pane = str(payload.get("pane") or "Privacy_ScreenCapture")
+            # Register this bundle/process in macOS TCC Privacy list BEFORE opening System Settings
+            # so the user immediately sees "APUS Reflex Dive" ready to toggle on.
+            try:
+                if pane == "Privacy_ScreenCapture":
+                    import Quartz as Q
+
+                    Q.CGRequestScreenCaptureAccess()
+                elif pane == "Privacy_Accessibility":
+                    import ApplicationServices as AS
+
+                    AS.AXIsProcessTrustedWithOptions({AS.kAXTrustedCheckOptionPrompt: True})
+            except Exception:
+                pass
+            url = f"x-apple.systempreferences:com.apple.preference.security?{pane}"
+            subprocess.Popen(["/usr/bin/open", url])
+            return {"ok": True, "pane": pane}
+
+        if action == "open_config":
+            if not DEFAULT_CONFIG_PATH.exists():
+                save_config(load_config())
+            subprocess.Popen(["/usr/bin/open", str(DEFAULT_CONFIG_PATH)])
+            return {"ok": True}
+
+        if action == "open_captures":
+            cap_dir = Path.home() / "Desktop" / "ReflexDive-Captures"
+            cap_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.Popen(["/usr/bin/open", str(cap_dir)])
+            return {"ok": True, "path": str(cap_dir)}
+
+        if action == "install_cli":
+            from ..mac.menubar import _install_cli_symlink
+
+            dst = _install_cli_symlink()
+            self._log_event("system", "green", "CLI installed", dst)
+            return {"ok": True, "path": dst}
+
+        if action == "install_voice":
+            return self.start_voice_install()
+
+        return {"ok": False, "error": f"Unknown action: {action!r}"}
+
+    def start_voice_install(self) -> dict[str, Any]:
+        """Install optional offline Whisper voice dependencies (`onnx-asr` + `sounddevice`) on demand."""
+        import importlib.util
+        import shutil
+
+        with self._lock:
+            if self._voice_install.get("status") == "installing":
+                return {"ok": True, "status": "installing", "detail": self._voice_install.get("detail", "")}
+            self._voice_install = {"status": "installing", "detail": "Installing onnx-asr & sounddevice..."}
+
+        def _worker() -> None:
+            try:
+                uv_bin = (
+                    shutil.which("uv")
+                    or next(
+                        (
+                            p
+                            for p in (
+                                str(Path.home() / ".local/bin/uv"),
+                                "/opt/homebrew/bin/uv",
+                                "/usr/local/bin/uv",
+                            )
+                            if Path(p).is_file()
+                        ),
+                        None,
+                    )
+                )
+                if uv_bin:
+                    cmd = [uv_bin, "pip", "install", "--python", sys.executable, "onnx-asr>=0.10.0", "sounddevice>=0.5.0"]
+                else:
+                    cmd = [sys.executable, "-m", "pip", "install", "onnx-asr>=0.10.0", "sounddevice>=0.5.0"]
+
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+                if proc.returncode != 0:
+                    err_tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-1:] or ["install failed"]
+                    with self._lock:
+                        self._voice_install = {"status": "error", "detail": err_tail[0][:140]}
+                    self._log_event("voice", "red", "离线语音安装失败", err_tail[0][:100])
+                    return
+
+                # Verify importability & warm default quantized Whisper model if not already cached
+                importlib.invalidate_caches()
+                cfg = load_config()
+                if find_local_model_dir(cfg.speech_model) is None:
+                    with self._lock:
+                        self._voice_install = {"status": "installing", "detail": f"Downloading {cfg.speech_model}..."}
+                    warm = subprocess.run(
+                        [sys.executable, "-c", "import onnx_asr; onnx_asr.load_model('whisper-base')"],
+                        capture_output=True,
+                        text=True,
+                        timeout=240,
+                    )
+                    if warm.returncode != 0:
+                        # Runtime itself is installed; model can download on first mic press
+                        with self._lock:
+                            self._voice_install = {"status": "installed", "detail": "Runtime ready (model downloads on first use)"}
+                        self._log_event("voice", "green", "离线语音运行库已就绪", "首次使用自动缓存模型")
+                        return
+
+                with self._lock:
+                    self._voice_install = {"status": "installed", "detail": "Offline Whisper ready"}
+                self._log_event("voice", "green", "离线语音安装完成", "免唤醒词语音已就绪")
+            except Exception as exc:
+                with self._lock:
+                    self._voice_install = {"status": "error", "detail": str(exc)[:140]}
+                self._log_event("voice", "red", "离线语音安装异常", str(exc)[:100])
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"ok": True, "status": "installing"}
+
+
+def create_ui_server(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    auth_token: str | None = None,
+    quiet: bool = True,
+) -> tuple[ThreadingHTTPServer, UIRuntime]:
+    runtime = UIRuntime(auth_token=auth_token)
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            if not quiet:
+                super().log_message(fmt, *args)
+
+        def _authorized(self, query_token: str | None = None) -> bool:
+            if not runtime.auth_token:
+                return True
+            hdr = self.headers.get("X-ReflexDive-Token") or ""
+            if hdr == runtime.auth_token or query_token == runtime.auth_token:
+                return True
+            return False
+
+        def _send_json(self, status: int, body: Any) -> None:
+            raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _send_static(self, rel_path: str) -> None:
+            clean = rel_path.lstrip("/") or "index.html"
+            target = (STATIC_DIR / clean).resolve()
+            if not str(target).startswith(str(STATIC_DIR.resolve())) or not target.is_file():
+                self._send_json(404, {"error": "Not found"})
+                return
+            raw = target.read_bytes()
+            mime = MIME_TYPES.get(target.suffix.lower(), "application/octet-stream")
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _read_json(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0 or length > 2 * 1024 * 1024:
+                return {}
+            parsed = json.loads(self.rfile.read(length))
+            return parsed if isinstance(parsed, dict) else {}
+
+        def do_GET(self) -> None:
+            parts = urlsplit(self.path)
+            path = parts.path
+            qs = parse_qs(parts.query)
+            qtok = qs.get("token", [None])[0]
+
+            if path == "/api/status":
+                if not self._authorized(qtok):
+                    self._send_json(401, {"error": "Unauthorized"})
+                    return
+                refresh = qs.get("refresh", ["0"])[0] == "1"
+                self._send_json(200, runtime.get_status(check_health=refresh))
+                return
+            if path == "/api/windows":
+                if not self._authorized(qtok):
+                    self._send_json(401, {"error": "Unauthorized"})
+                    return
+                self._send_json(200, {"windows": runtime.get_windows()})
+                return
+            if path == "/api/recipes":
+                if not self._authorized(qtok):
+                    self._send_json(401, {"error": "Unauthorized"})
+                    return
+                self._send_json(200, {"recipes": runtime.get_recipes()})
+                return
+            if path in ("/", "/index.html"):
+                self._send_static("index.html")
+                return
+            self._send_static(path)
+
+        def do_POST(self) -> None:
+            parts = urlsplit(self.path)
+            qs = parse_qs(parts.query)
+            if not self._authorized(qs.get("token", [None])[0]):
+                self._send_json(401, {"error": "Unauthorized"})
+                return
+            try:
+                body = self._read_json()
+                if parts.path == "/api/config":
+                    self._send_json(200, runtime.update_config(body))
+                elif parts.path == "/api/test":
+                    self._send_json(200, runtime.test_engine(str(body.get("target") or "remote")))
+                elif parts.path == "/api/action":
+                    self._send_json(200, runtime.run_action(body))
+                else:
+                    self._send_json(404, {"error": "Not found"})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+
+    server = ThreadingHTTPServer((host, port), Handler)
+    server.daemon_threads = True
+    return server, runtime

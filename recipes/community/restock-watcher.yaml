@@ -1,0 +1,11 @@
+id: restock-watcher
+title: 电商与抢票补货哨兵
+description: 后台静默盯着商品/票务页，一旦出现现货或可下单按钮立即响铃并在安全前提下加入购物车（扣费前必刹车）
+kind: watch
+until: 页面出现有货、现货、立即购买、加入购物车、In Stock 或 Add to Cart 按钮
+then: 点击加入购物车或立即预订（若出现付款确认立即停止）
+interval: 1.5
+threshold: 0.72
+speak: true
+author: apus-community
+tags: [shopping, watch, background]

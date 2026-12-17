@@ -1,0 +1,10 @@
+id: ci-build-watcher
+title: 构建/训练完成语音播报
+description: 盯紧终端、Docker、CI 或模型训练窗口，一旦通过或完成立即语音播报，静止时像素零损耗
+kind: watch
+until: 出现 Build Passed、All tests passed、Training complete、100% done 或状态变为绿色完成
+interval: 2.0
+threshold: 0.70
+speak: true
+author: apus-community
+tags: [developer, ci, watch]

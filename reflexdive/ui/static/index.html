@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>APUS Reflex Dive</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#quickInput" data-i18n="skip_to_input">跳到指令栏</a>
+
+  <div class="shell" id="appShell" data-view="home" data-mode="background">
+    <!-- ==================== VIEW 1: CALM APPLE HOME (CHECKLIST-FIRST) ==================== -->
+    <div class="view-home" id="viewHome">
+      <!-- Block 1: Bespoke APUS Reflex Dive Brand + Status + Language + Guide + Gear -->
+      <header class="topbar" id="topbarAnchor">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.6" stroke-opacity="0.35"/>
+              <path d="M13.5 4.2L7.4 12.8H11.9L10.5 19.8L16.6 11.2H12.1L13.5 4.2Z" fill="currentColor"/>
+            </svg>
+          </span>
+          <h1 class="brand-title">APUS Reflex Dive</h1>
+        </div>
+
+        <div class="topbar-right">
+          <button class="status-btn" id="statusPillBtn" type="button" aria-live="polite">
+            <span class="status-dot" id="healthDot" data-state="checking" aria-hidden="true"></span>
+            <span id="healthText">等待指令</span>
+          </button>
+
+          <label class="sr-only" for="selLang">Language</label>
+          <select id="selLang" class="lang-ghost-select" title="Language / 语言">
+            <option value="zh">中</option>
+            <option value="en">EN</option>
+            <option value="ja">日</option>
+            <option value="ko">한</option>
+          </select>
+
+          <button class="gear-btn" id="btnOpenTour" type="button" aria-label="使用指南与引导" title="使用指南与蒙版引导">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+              <line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
+          </button>
+
+          <button class="gear-btn" id="btnOpenSettings" type="button" aria-label="设置" title="设置 (⌘,)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Block 2: Single Hero Command Capsule -->
+      <div class="command-capsule" id="capsuleAnchor">
+        <button class="mic-circle" id="btnVoiceToggle" type="button" aria-pressed="false" aria-label="语音指令">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="11" rx="3"/>
+            <path d="M5 10a7 7 0 0 0 14 0"/>
+            <path d="M12 17v5M9 22h6"/>
+          </svg>
+        </button>
+
+        <label class="sr-only" for="quickInput" data-i18n="input_placeholder">告诉 APUS Reflex Dive 做什么...</label>
+        <input
+          id="quickInput"
+          class="capsule-input"
+          type="text"
+          placeholder="告诉 APUS Reflex Dive 做什么..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+
+        <button class="kbd-cap" id="btnRunCapsule" type="button">^Space</button>
+      </div>
+
+      <!-- Block 3: Apple 3-Way Segmented Control + Whisper Caption & Target Window -->
+      <div class="mode-block" id="modeAnchor">
+        <div class="apple-segmented" role="radiogroup" aria-label="Execution mode">
+          <div class="seg-thumb" id="modeThumb" aria-hidden="true"></div>
+          <button class="seg-option" data-exec-mode="point" role="radio" aria-checked="false" type="button" data-i18n="mode_point">指路</button>
+          <button class="seg-option" data-exec-mode="background" role="radio" aria-checked="true" type="button" data-i18n="mode_background">后台</button>
+          <button class="seg-option" data-exec-mode="drive" role="radio" aria-checked="false" type="button" data-i18n="mode_drive">接管</button>
+        </div>
+        <div class="mode-sub-row">
+          <p class="mode-caption" id="modeCaption">后台静默操作，光标纹丝不动。</p>
+          <label class="sr-only" for="selTargetWindow" data-i18n="window_label">选择目标窗口</label>
+          <select id="selTargetWindow" class="win-ghost-select">
+            <option value="">全屏 ▾</option>
+          </select>
+        </div>
+      </div>
+
+      <hr class="hairline" />
+
+      <!-- Block 4: Single Calm Apple Checklist Card (Every Feature Has Its Own Geometric SVG Logo!) -->
+      <main class="now-wrap">
+        <div class="now-label-row">
+          <span class="now-eyebrow" data-i18n="eyebrow_now">此刻 · 勾选即生效</span>
+          <button class="link-quiet" id="btnToggleQuickAdd" type="button" data-i18n="btn_custom">+ 自定义</button>
+        </div>
+
+        <div class="now-card" id="checklistAnchor">
+          <div class="now-head">
+            <strong class="now-title" id="nowTitle">勾选需要后台守护的场景</strong>
+            <button class="stop-pill" id="stopAllBtn" type="button" hidden>
+              <span class="stop-square" aria-hidden="true"></span>
+              <span data-i18n="btn_stop_all">全部停止</span>
+            </button>
+          </div>
+
+          <!-- Latest Live Feedback Strip -->
+          <div class="latest-strip" id="latestStrip" hidden aria-live="polite">
+            <span class="latest-dot" id="latestDot" aria-hidden="true"></span>
+            <span class="latest-text" id="quickFeedback"></span>
+            <span class="latest-time mono" id="latestTime"></span>
+          </div>
+
+          <!-- Optional 1-line Custom Watchdog Quick Add -->
+          <div class="quick-add-row" id="quickAddRow" hidden>
+            <label class="sr-only" for="inpCustomWatch" data-i18n="custom_watch_ph">输入自定义盯屏条件</label>
+            <input id="inpCustomWatch" class="apple-input sm" type="text" placeholder="盯什么变化？（如：价格低于 999 / 构建完成）" />
+            <button class="btn-coral xs" id="btnAddCustomWatch" type="button" data-i18n="btn_start_custom">打钩开盯</button>
+          </div>
+
+          <!-- Apple Reminders-Style Checklist with Individual Feature Logos -->
+          <ul class="check-scene-list" id="sceneChecklist" role="list">
+            <li>
+              <button class="scene-row" data-scene="watch_restock" role="checkbox" aria-checked="false" type="button">
+                <span class="check-circle" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+                <span class="scene-logo coral" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/>
+                  </svg>
+                </span>
+                <span class="scene-text" data-i18n="sc_restock">盯补货 / 抢票，有货瞬间提醒</span>
+                <span class="scene-tag">盯补货</span>
+              </button>
+            </li>
+            <li>
+              <button class="scene-row" data-scene="watch_build" role="checkbox" aria-checked="false" type="button">
+                <span class="check-circle" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+                <span class="scene-logo blue" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>
+                  </svg>
+                </span>
+                <span class="scene-text" data-i18n="sc_build">盯构建 / 下载 / 排队完成播报</span>
+                <span class="scene-tag">盯完成</span>
+              </button>
+            </li>
+            <li>
+              <button class="scene-row" data-scene="sweep" role="checkbox" aria-checked="false" type="button">
+                <span class="check-circle" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+                <span class="scene-logo amber" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/>
+                  </svg>
+                </span>
+                <span class="scene-text" data-i18n="sc_sweep">自动跳过广告与弹窗（严防扣费）</span>
+                <span class="scene-tag">清弹窗</span>
+              </button>
+            </li>
+            <li>
+              <button class="scene-row" data-scene="catch" role="checkbox" aria-checked="false" type="button">
+                <span class="check-circle" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+                <span class="scene-logo sky" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+                  </svg>
+                </span>
+                <span class="scene-text" data-i18n="sc_catch">会议 / 网课换 PPT 自动截图记笔记</span>
+                <span class="scene-tag">记笔记</span>
+              </button>
+            </li>
+            <li>
+              <button class="scene-row" data-scene="voice" role="checkbox" aria-checked="false" type="button">
+                <span class="check-circle" aria-hidden="true">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+                <span class="scene-logo emerald" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="22"/>
+                  </svg>
+                </span>
+                <span class="scene-text" data-i18n="sc_voice">免唤醒词离线语音后台控屏</span>
+                <span class="scene-tag">语音</span>
+              </button>
+            </li>
+          </ul>
+
+          <!-- User Custom & Community YAML Scenes -->
+          <ul class="check-scene-list custom-yaml-list" id="homeYamlList" role="list"></ul>
+        </div>
+      </main>
+    </div>
+
+    <!-- ==================== VIEW 2: BESPOKE APUS REFLEX DIVE SETTINGS SHEET ==================== -->
+    <div class="view-settings" id="viewSettings" hidden>
+      <header class="settings-topbar">
+        <button class="back-btn" id="btnBackHome" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+          <span data-i18n="btn_back">返回</span>
+        </button>
+        <span class="settings-title" data-i18n="settings_title">设置</span>
+        <span class="version-tag mono" id="versionLabel">v0.1.0</span>
+      </header>
+
+      <div class="settings-scroll" id="panel-engines">
+        <!-- Bespoke APUS Reflex Dive Brand Artwork Card (Generated Artwork + Crisp Frosted Overlay) -->
+        <div class="apus-hero-card">
+          <img class="apus-hero-img" src="/hero-banner.png" alt="APUS Reflex Dive visual sixth sense artwork" onerror="this.style.display='none'" />
+          <div class="apus-hero-overlay">
+            <div class="apus-hero-badge">
+              <span class="hero-emblem" aria-hidden="true">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+                  <path d="M13.5 3.5L7 12.8H11.8L10.3 20.5L17 11.2H12.2L13.5 3.5Z" fill="currentColor"/>
+                </svg>
+              </span>
+              <strong>APUS Reflex Dive</strong>
+            </div>
+            <span class="apus-hero-tagline" data-i18n="hero_tagline">Reflex-First · 零抢焦点 macOS 视觉第六感</span>
+          </div>
+        </div>
+
+        <!-- Primary 3-Control Model Picker -->
+        <section class="pick-section" id="pickSectionAnchor">
+          <h2 data-i18n="pick_title">选择模型</h2>
+          <p class="pick-sub" data-i18n="pick_sub">任何本机或云端模型都可用，密钥仅保存在你的 Mac 本地。</p>
+
+          <div class="pick-row">
+            <label class="sr-only" for="selProviderPreset" data-i18n="pick_title">选择模型</label>
+            <select id="selProviderPreset" class="apple-select provider-sel">
+              <option value="mlx" data-i18n="prov_mlx">本地 MLX</option>
+              <option value="apus">APUS Reflex</option>
+              <option value="typesafe">TypeSafe Jev</option>
+              <option value="google">Google Decisions</option>
+              <option value="openai">OpenAI Decisions</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="ollama" data-i18n="prov_ollama">本地 Ollama</option>
+            </select>
+
+            <label class="sr-only" for="inpPrimaryValue">Model or API Key</label>
+            <input id="inpPrimaryValue" class="apple-input mono" type="text" placeholder="模型名称或 API Key" autocomplete="off" />
+          </div>
+
+          <p class="pick-hint" id="pickHint">本机 Apple Silicon 离线推理，零网络、零费用。</p>
+
+          <div class="pick-actions">
+            <button class="btn-coral" id="btnSaveConfig" type="button" data-i18n="btn_save_connect">保存并连接</button>
+            <span class="pick-feedback" id="configFeedback" aria-live="polite"></span>
+          </div>
+        </section>
+
+        <!-- Clean Collapsible Disclosures -->
+        <div class="disclosure-group">
+          <details class="disclosure-item" id="permDisclosure">
+            <summary class="disclosure-head">
+              <span data-i18n="disc_perms">权限检查与离线语音</span>
+              <span class="summary-meta" id="permSummaryMeta">检查中</span>
+            </summary>
+            <div class="disclosure-body">
+              <ul class="perm-list" id="permList" role="list"></ul>
+              <span class="pick-feedback" id="voiceInstallFeedback" aria-live="polite"></span>
+            </div>
+          </details>
+
+          <details class="disclosure-item" id="guideDisclosure">
+            <summary class="disclosure-head">
+              <span data-i18n="disc_guide">使用指南与蒙版引导</span>
+              <span class="summary-meta" data-i18n="disc_guide_meta">3 步上手</span>
+            </summary>
+            <div class="disclosure-body">
+              <ol class="guide-steps">
+                <li data-i18n="guide_s1">选择本机 MLX 或云端决策模型并点击「保存并连接」。</li>
+                <li data-i18n="guide_s2">在「权限检查」中开启屏幕录制与辅助功能；离线语音可按需一键安装。</li>
+                <li data-i18n="guide_s3">回到首页勾选需要的场景即可后台守护，付款或删档操作必触发红灯刹车。</li>
+              </ol>
+              <p class="guide-tip-box" data-i18n="guide_tip_chrome">小贴士：盯后台 Chrome/Edge 网页变化时，请保持窗口留出一角不被全屏完全遮挡，避免浏览器自身休眠停帧。</p>
+              <div class="row-between">
+                <span class="mini-label mono muted">⌘K · ⌘, · Esc</span>
+                <button class="btn-coral xs" id="btnReplayTour" type="button" data-i18n="btn_replay_tour">重播蒙版引导</button>
+              </div>
+            </div>
+          </details>
+
+          <details class="disclosure-item">
+            <summary class="disclosure-head">
+              <span data-i18n="disc_adv">高级选项与社区 YAML</span>
+              <span class="summary-meta" data-i18n="disc_adv_meta">语言 · 安全 · 导入</span>
+            </summary>
+            <div class="disclosure-body">
+              <div class="adv-field">
+                <label class="mini-label" for="selLangSettings" data-i18n="lbl_language">界面语言 (Language)</label>
+                <select id="selLangSettings" class="apple-select sm">
+                  <option value="zh">简体中文</option>
+                  <option value="en">English</option>
+                  <option value="ja">日本語</option>
+                  <option value="ko">한국어</option>
+                </select>
+              </div>
+
+              <div class="adv-field">
+                <label class="mini-label" for="inpRemoteUrl" data-i18n="lbl_custom_url">自定义端点 URL</label>
+                <input id="inpRemoteUrl" class="apple-input sm mono" type="url" placeholder="http://127.0.0.1:8100" />
+              </div>
+
+              <div class="adv-field">
+                <label class="mini-label" for="inpRemoteModel" data-i18n="lbl_custom_model">自定义模型名</label>
+                <input id="inpRemoteModel" class="apple-input sm mono" type="text" placeholder="APUS-Reflex2.1" />
+              </div>
+
+              <div class="adv-field">
+                <div class="row-between">
+                  <label class="mini-label" for="rngRisk" data-i18n="lbl_safety">安全刹车阈值</label>
+                  <span class="mono muted" id="lblRiskSummary">0.45</span>
+                </div>
+                <input id="rngRisk" type="range" min="0.20" max="0.70" step="0.05" value="0.45" />
+              </div>
+
+              <div class="adv-field">
+                <label class="mini-label" for="selPlanner" data-i18n="lbl_planner">多步慢脑（本机 CLI）</label>
+                <select id="selPlanner" class="apple-select sm">
+                  <option value="auto" data-i18n="pl_auto">自动探测（Claude / Codex / Gemini / MLX）</option>
+                  <option value="claude">Claude Code CLI</option>
+                  <option value="codex">OpenAI Codex CLI</option>
+                  <option value="gemini">Google Gemini CLI</option>
+                  <option value="ollama">Ollama</option>
+                  <option value="mlx">Apple Silicon MLX</option>
+                  <option value="none" data-i18n="pl_none">禁用慢脑</option>
+                </select>
+              </div>
+
+              <div class="adv-field">
+                <div class="row-between">
+                  <span class="mini-label" data-i18n="lbl_yaml">导入社区 YAML 场景包</span>
+                  <label class="link-quiet file-pick">
+                    <input id="yamlFileInput" type="file" accept=".yaml,.yml,.json" hidden />
+                    <span data-i18n="btn_import_yaml">+ 选择 .yaml</span>
+                  </label>
+                </div>
+                <span class="pick-feedback" id="yamlFeedback" aria-live="polite"></span>
+              </div>
+
+              <div class="chip-row">
+                <button class="chip-btn" id="btnBridgeToggle" aria-pressed="false" type="button" data-i18n="btn_bridge">启动 :8787 网关</button>
+                <button class="chip-btn" id="btnInstallCli" type="button" data-i18n="btn_install_cli">安装 rdive</button>
+                <button class="chip-btn" id="btnOpenConfig" type="button" data-i18n="btn_open_cfg">打开配置</button>
+                <button class="chip-btn" id="btnOpenCaptures" type="button" data-i18n="btn_open_notes">打开笔记</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLE-STYLE SPOTLIGHT COACHMARK ONBOARDING OVERLAY ==================== -->
+  <div class="tour-overlay" id="tourOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="tourTitle">
+    <div class="tour-spotlight" id="tourSpotlight" aria-hidden="true"></div>
+    <div class="tour-card" id="tourCard">
+      <div class="tour-head">
+        <span class="tour-step-badge mono" id="tourStepBadge">1 / 6</span>
+        <button class="link-quiet" id="btnTourSkip" type="button" data-i18n="tour_skip">跳过引导</button>
+      </div>
+      <h3 class="tour-title" id="tourTitle"></h3>
+      <p class="tour-desc" id="tourDesc"></p>
+      <p class="tour-tip" id="tourTip" hidden></p>
+      <div class="tour-foot">
+        <div class="tour-dots" id="tourDots" aria-hidden="true"></div>
+        <div class="tour-actions">
+          <button class="chip-btn" id="btnTourPrev" type="button" data-i18n="tour_prev">上一步</button>
+          <button class="btn-coral xs" id="btnTourNext" type="button" data-i18n="tour_next">下一步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

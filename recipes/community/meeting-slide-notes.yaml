@@ -1,0 +1,8 @@
+id: meeting-slide-notes
+title: 会议/网课换页自动笔记
+description: 后台识别 Zoom/腾讯会议/B站 换 PPT 或出现架构图与二维码，自动无损存图并用 Apple Vision 整理为 Markdown
+kind: catch
+focus: 架构图、PPT 新章节标题、关键数字表格、公式与二维码
+interval: 2.5
+author: apus-community
+tags: [meeting, study, ocr, notes]

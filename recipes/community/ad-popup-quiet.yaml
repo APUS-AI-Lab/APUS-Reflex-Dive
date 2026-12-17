@@ -1,0 +1,7 @@
+id: ad-popup-quiet
+title: 广告与 Cookie 遮罩清道夫
+description: 后台自动关闭“跳过广告”“关闭弹窗”“Accept Cookies”，遇连续包月或扣费按钮硬性拦截
+kind: sweep
+interval: 1.5
+author: apus-community
+tags: [browser, sweep, focus]

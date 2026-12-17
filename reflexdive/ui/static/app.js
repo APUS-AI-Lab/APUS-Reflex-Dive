@@ -1,0 +1,1258 @@
+/* APUS-Reflex-Dive — Calm Apple Checklist-First Controller with Full 4-Language i18n (ZH/EN/JA/KO) */
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  const TOKEN = params.get("token") || "";
+
+  let state = null;
+  let execMode = "background"; // "point" | "background" | "drive"
+  let selectedWindow = "";
+  let communityRecipes = [];
+  let recommendedMlx = "mlx-community/Qwen2.5-VL-7B-Instruct-4bit";
+  let currentLang = "zh";
+  let tourIndex = -1;
+
+  const $ = (id) => document.getElementById(id);
+
+  /* Complete 4-Language Dictionary: Simplified Chinese, English, Japanese, Korean */
+  const I18N = {
+    zh: {
+      htmlLang: "zh-CN",
+      skip_to_input: "跳到指令栏",
+      status_ready: "等待指令",
+      status_offline: "未连接模型",
+      status_disconnected: "服务离线",
+      status_running: (n) => `${n} 项生效中`,
+      input_placeholder: "告诉 APUS Reflex Dive 做什么...",
+      mode_point: "指路",
+      mode_background: "后台",
+      mode_drive: "接管",
+      cap_point: "只画光圈指路，绝不点击任何按钮。",
+      cap_background: "后台静默操作，光标纹丝不动。",
+      cap_drive: "多步自动执行，付款删档必红灯刹车。",
+      window_all: "全屏 ▾",
+      window_label: "选择目标窗口",
+      eyebrow_now: "此刻 · 勾选即生效",
+      btn_custom: "+ 自定义",
+      now_idle: "勾选需要后台守护的场景",
+      now_running: (n) => `正在后台守护 · ${n} 项`,
+      btn_stop_all: "全部停止",
+      custom_watch_ph: "盯什么变化？（如：价格低于 999 / 构建完成）",
+      btn_start_custom: "打钩开盯",
+      tag_active: "生效中",
+      tag_custom: "自定义",
+      tag_clipped: "已收纳",
+      sc_restock: "盯补货 / 抢票，有货瞬间提醒",
+      tag_watch_restock: "盯补货",
+      sc_build: "盯构建 / 下载 / 排队完成播报",
+      tag_watch_build: "盯完成",
+      sc_sweep: "自动跳过广告与弹窗（严防扣费）",
+      tag_sweep: "清弹窗",
+      sc_catch: "会议 / 网课换 PPT 自动截图记笔记",
+      tag_catch: "记笔记",
+      sc_voice: "免唤醒词离线语音后台控屏",
+      tag_voice: "语音",
+      sc_guard: "投屏防社死 & 忘挂附件安全预警",
+      tag_pro_guard: "防社死",
+      sc_clip: "看一眼收纳日程、账单与快递单号",
+      tag_pro_clip: "收纳",
+      btn_back: "返回",
+      settings_title: "设置",
+      hero_tagline: "Reflex-First · 零抢焦点 macOS 视觉第六感",
+      pick_title: "选择模型",
+      pick_sub: "任何本机或云端模型都可用，密钥仅保存在你的 Mac 本地。",
+      prov_mlx: "本地 MLX",
+      prov_ollama: "本地 Ollama",
+      hint_mlx: "本机 Apple Silicon 离线推理，零网络、零费用。",
+      hint_apus: "直连 APUS-Reflex 毫秒级多模态决策端点。",
+      hint_typesafe: "接入 TypeSafe AI Jev 即时视觉决策接口。",
+      hint_google: "接入 Google Gemini Decisions API。",
+      hint_openai: "接入 OpenAI Decisions 接口。",
+      hint_openrouter: "通过 OpenRouter 路由至视觉决策模型。",
+      hint_ollama: "连接本机 Ollama 服务（http://127.0.0.1:11434）。",
+      ph_key_saved: "••••••••（已保存，输入以替换）",
+      ph_key_apus: "API Key（本地隧道可留空）",
+      ph_key_generic: "输入 API Key",
+      btn_save_connect: "保存并连接",
+      btn_saved: "已保存",
+      msg_connected: "连接成功",
+      msg_saved: "已保存配置",
+      disc_perms: "权限检查与离线语音",
+      perm_ready: "已全部就绪",
+      perm_checking: "检查中",
+      perm_pending: (n) => `${n}/2 待开启`,
+      perm_screen: "屏幕录制",
+      perm_ax: "辅助功能 (AX)",
+      perm_whisper: "离线语音 Whisper",
+      perm_ok: "已开启",
+      perm_open: "去开启",
+      perm_opt: "按需安装",
+      btn_install_voice: "一键安装",
+      voice_installing: "安装中...",
+      btn_retry: "重试",
+      voice_need_install: "离线语音尚未安装，已为你打开「一键安装」入口",
+      disc_guide: "使用指南与蒙版引导",
+      disc_guide_meta: "3 步上手",
+      guide_s1: "选择本机 MLX 或云端决策模型并点击「保存并连接」。",
+      guide_s2: "在「权限检查」中开启屏幕录制与辅助功能；离线语音可按需一键安装。",
+      guide_s3: "回到首页勾选需要的场景即可后台守护，付款或删档操作必触发红灯刹车。",
+      guide_tip_chrome: "小贴士：盯后台 Chrome/Edge 网页变化时，请保持窗口留出一角不被全屏完全遮挡，避免浏览器自身休眠停帧。",
+      btn_replay_tour: "重播蒙版引导",
+      tour_skip: "跳过引导",
+      tour_prev: "上一步",
+      tour_next: "下一步",
+      tour_done: "开始使用",
+      tour_1_title: "认识 APUS Reflex Dive",
+      tour_1_desc: "右上角圆点实时显示大脑状态；可随时切换中/英/日/韩 4 国语言，点 ? 随时重看本引导。",
+      tour_2_title: "一句话或语音直驱",
+      tour_2_desc: "输入任何界面指令或点击左侧麦克风直接说话，随时用 ^Space 快速唤起执行。",
+      tour_3_title: "三档安全执行模式",
+      tour_3_desc: "「指路」只画光圈绝不点击；「后台」零抢焦点静默操作；「接管」多步执行且遇付款/删档必红灯刹车。",
+      tour_4_title: "像清单一样勾选即生效",
+      tour_4_desc: "点击圆圈打钩即可开启盯补货、清弹窗、PPT 自动记笔记等常驻场景，再点一下随时停止。",
+      tour_4_tip: "小贴士：盯后台 Chrome 时请让窗口露出一角，避免浏览器遮挡休眠停帧。",
+      tour_5_title: "自由切换本机或云端大脑",
+      tour_5_desc: "支持 Apple Silicon 本机 MLX 离线推理、APUS Reflex、TypeSafe、Google/OpenAI 与 Ollama，密钥只存本机。",
+      tour_6_title: "权限一键注册 & 按需安装语音",
+      tour_6_desc: "点「去开启」自动向 macOS 注册隐私项；离线语音默认不占安装体积，需要时点「一键安装」即可。",
+      tour_6_tip: "首次启动轻量极速，离线语音与模型均可随时在界面内手动安装。",
+      disc_quota: "云端额度与订阅",
+      quota_text: (rem, days) => `本月剩余 ${rem} 次 · ${days} 天后重置`,
+      btn_activate: "激活",
+      ref_label: "邀友各送 +2,000：",
+      btn_copy: "复制",
+      btn_copied: "已复制",
+      btn_claim: "领取",
+      btn_switch_mlx: "切本机 MLX",
+      btn_switched_mlx: "已切 MLX",
+      btn_upgrade: "升级 Pro",
+      btn_portal: "账单发票",
+      btn_update: "检查更新",
+      disc_adv: "高级选项与社区 YAML",
+      disc_adv_meta: "语言 · 安全 · 导入",
+      lbl_language: "界面语言 (Language)",
+      lbl_custom_url: "自定义端点 URL",
+      lbl_custom_model: "自定义模型名",
+      lbl_safety: "安全刹车阈值",
+      lbl_planner: "多步慢脑（本机 CLI）",
+      pl_auto: "自动探测（Claude / Codex / Gemini / MLX）",
+      pl_none: "禁用慢脑",
+      lbl_yaml: "导入社区 YAML 场景包",
+      btn_import_yaml: "+ 选择 .yaml",
+      btn_bridge: "启动 :8787 网关",
+      btn_bridge_stop: "停止 :8787",
+      btn_install_cli: "安装 rdive",
+      btn_installed: "已安装",
+      btn_open_cfg: "打开配置",
+      btn_open_notes: "打开笔记",
+      msg_pointing: "正在画光圈指路...",
+      msg_running: "正在执行...",
+      msg_pointed: (l) => `已定位：${l}`,
+      msg_not_found: "未找到匹配按钮",
+      msg_braked: "已触发红灯安全刹车",
+      msg_done: (q) => `已完成：${q}`,
+      msg_stopped_all: "已停止全部后台守护",
+      msg_clipping: "正在识别屏幕并收纳...",
+      msg_clipped: (app, cat) => `已收纳至 ${app}（${cat}）`,
+      msg_pro_only: "该场景为 Pro 专享，点右上角 ⚙ 即可激活",
+      msg_yaml_imported: (t) => `已添加到首页清单：${t}`,
+    },
+    en: {
+      htmlLang: "en",
+      skip_to_input: "Skip to command bar",
+      status_ready: "Ready",
+      status_offline: "Offline",
+      status_disconnected: "Offline",
+      status_running: (n) => `${n} active`,
+      input_placeholder: "Ask APUS Reflex Dive...",
+      mode_point: "Point",
+      mode_background: "Background",
+      mode_drive: "Drive",
+      cap_point: "Draws a visual halo only. Never clicks.",
+      cap_background: "Works inside target app. Pointer stays put.",
+      cap_drive: "Multi-step drive with hard Red-Light Safety Brake.",
+      window_all: "Full Screen ▾",
+      window_label: "Target window",
+      eyebrow_now: "Now · Check to Activate",
+      btn_custom: "+ Custom",
+      now_idle: "Check scenes to guard in background",
+      now_running: (n) => `Guarding in background · ${n}`,
+      btn_stop_all: "Stop All",
+      custom_watch_ph: "What change to watch? (e.g. In Stock / Passed)",
+      btn_start_custom: "Watch",
+      tag_active: "Active",
+      tag_custom: "Custom",
+      tag_clipped: "Clipped",
+      sc_restock: "Watch restocks & tickets",
+      tag_watch_restock: "Restock",
+      sc_build: "Watch builds & downloads finish",
+      tag_watch_build: "Build",
+      sc_sweep: "Auto-skip ads & pop-ups",
+      tag_sweep: "Sweep",
+      sc_catch: "Auto-capture meeting slides",
+      tag_catch: "Slides",
+      sc_voice: "Hands-free offline voice control",
+      tag_voice: "Voice",
+      sc_guard: "Screen-share & attachment guard",
+      tag_pro_guard: "Guard",
+      sc_clip: "Visual quick-clip bills & dates",
+      tag_pro_clip: "Clip",
+      btn_back: "Back",
+      settings_title: "Settings",
+      hero_tagline: "Reflex-First · Zero-Focus-Steal Sixth Sense",
+      pick_title: "Pick a model",
+      pick_sub: "Any local or cloud model works. Keys stay strictly on this Mac.",
+      prov_mlx: "Local MLX",
+      prov_ollama: "Local Ollama",
+      hint_mlx: "On-device Apple Silicon MLX inference — $0, offline.",
+      hint_apus: "Direct sub-second APUS-Reflex multimodal endpoint.",
+      hint_typesafe: "TypeSafe AI Jev instant decision endpoint.",
+      hint_google: "Google Gemini Decisions API endpoint.",
+      hint_openai: "OpenAI Decisions API endpoint.",
+      hint_openrouter: "Route decision calls via OpenRouter.",
+      hint_ollama: "Connect local Ollama server (http://127.0.0.1:11434).",
+      ph_key_saved: "•••••••• (saved; enter to replace)",
+      ph_key_apus: "API Key (optional for local tunnel)",
+      ph_key_generic: "Enter API Key",
+      btn_save_connect: "Save & Connect",
+      btn_saved: "Saved",
+      msg_connected: "Connected",
+      msg_saved: "Configuration saved",
+      disc_perms: "Permissions & Voice",
+      perm_ready: "All ready",
+      perm_checking: "Checking",
+      perm_pending: (n) => `${n}/2 needed`,
+      perm_screen: "Screen Recording",
+      perm_ax: "Accessibility (AX)",
+      perm_whisper: "Offline Whisper Voice",
+      perm_ok: "Granted",
+      perm_open: "Grant",
+      perm_opt: "On-demand",
+      btn_install_voice: "Install Voice",
+      voice_installing: "Installing...",
+      btn_retry: "Retry",
+      voice_need_install: "Offline voice is not installed yet — tap Install Voice in Settings.",
+      disc_guide: "Quick Guide & Tour",
+      disc_guide_meta: "3 steps",
+      guide_s1: "Pick Local MLX or a cloud decision endpoint and click Save & Connect.",
+      guide_s2: "Grant Screen Recording & Accessibility; install Offline Voice on demand anytime.",
+      guide_s3: "Return Home and check any scene to activate — payment & delete actions always trigger Red-Light Brake.",
+      guide_tip_chrome: "Tip: When watching background Chrome/Edge tabs, keep a small edge unoccluded so macOS doesn't freeze browser repaints.",
+      btn_replay_tour: "Replay Tour",
+      tour_skip: "Skip",
+      tour_prev: "Back",
+      tour_next: "Next",
+      tour_done: "Get Started",
+      tour_1_title: "Welcome to APUS Reflex Dive",
+      tour_1_desc: "Monitor live brain health, switch between 4 languages anytime, or tap ? to replay this spotlight guide.",
+      tour_2_title: "Type or Speak Any Command",
+      tour_2_desc: "Type an instruction or tap the coral mic button to control background windows effortlessly.",
+      tour_3_title: "Three Safe Execution Modes",
+      tour_3_desc: "Point draws a halo without clicking; Background acts silently with zero cursor move; Drive executes multi-step tasks with hard Red-Light Safety Brake.",
+      tour_4_title: "Check Any Scene to Activate",
+      tour_4_desc: "Tap any circle like Apple Reminders to guard restocks, dismiss pop-ups, or capture meeting slides — tap again to stop.",
+      tour_4_tip: "Tip: Keep background Chrome windows partially visible so browser occlusion doesn't pause frames.",
+      tour_5_title: "Pick Local MLX or Cloud Brain",
+      tour_5_desc: "Run free on-device Apple Silicon MLX or connect APUS Reflex, TypeSafe, Google, OpenAI, or Ollama.",
+      tour_6_title: "Permissions & On-Demand Voice",
+      tour_6_desc: "Click Grant to register macOS privacy permissions automatically, and install Offline Whisper Voice only when you want it.",
+      tour_6_tip: "Keeps initial app install super fast and lightweight.",
+      disc_quota: "Cloud Quota & Plan",
+      quota_text: (rem, days) => `${rem} left this month · resets in ${days}d`,
+      btn_activate: "Activate",
+      ref_label: "Invite friend (+2,000 each): ",
+      btn_copy: "Copy",
+      btn_copied: "Copied",
+      btn_claim: "Claim",
+      btn_switch_mlx: "Use Local MLX",
+      btn_switched_mlx: "MLX Active",
+      btn_upgrade: "Upgrade Pro",
+      btn_portal: "Billing Portal",
+      btn_update: "Check Updates",
+      disc_adv: "Advanced & YAML",
+      disc_adv_meta: "Lang · Safety · YAML",
+      lbl_language: "Language",
+      lbl_custom_url: "Custom Endpoint URL",
+      lbl_custom_model: "Custom Model ID",
+      lbl_safety: "Safety Brake Sensitivity",
+      lbl_planner: "Multi-step Slow Brain (Local CLI)",
+      pl_auto: "Auto-detect (Claude / Codex / Gemini / MLX)",
+      pl_none: "Fast Reflex only",
+      lbl_yaml: "Import Community YAML Recipe",
+      btn_import_yaml: "+ Pick .yaml",
+      btn_bridge: "Start :8787 Bridge",
+      btn_bridge_stop: "Stop :8787",
+      btn_install_cli: "Install rdive",
+      btn_installed: "Installed",
+      btn_open_cfg: "Open Config",
+      btn_open_notes: "Open Notes",
+      msg_pointing: "Highlighting target...",
+      msg_running: "Running...",
+      msg_pointed: (l) => `Located: ${l}`,
+      msg_not_found: "No matching control found",
+      msg_braked: "Red-Light Safety Brake engaged",
+      msg_done: (q) => `Completed: ${q}`,
+      msg_stopped_all: "Stopped all background guards",
+      msg_clipping: "Scanning screen & clipping...",
+      msg_clipped: (app, cat) => `Clipped to ${app} (${cat})`,
+      msg_pro_only: "Pro feature — open ⚙ Settings to activate",
+      msg_yaml_imported: (t) => `Added to checklist: ${t}`,
+    },
+    ja: {
+      htmlLang: "ja",
+      skip_to_input: "コマンド欄へ移動",
+      status_ready: "待機中",
+      status_offline: "未接続",
+      status_disconnected: "オフライン",
+      status_running: (n) => `${n} 件稼働中`,
+      input_placeholder: "APUS Reflex Dive に指示を入力...",
+      mode_point: "指し示す",
+      mode_background: "裏で実行",
+      mode_drive: "自動操作",
+      cap_point: "光輪で場所を示すだけ。クリックしません。",
+      cap_background: "裏画面で静かに操作。カーソルはそのまま。",
+      cap_drive: "複数ステップ実行。決済・削除は赤信号で停止。",
+      window_all: "全画面 ▾",
+      window_label: "対象ウィンドウ",
+      eyebrow_now: "現在 · チェックで即時オン",
+      btn_custom: "+ カスタム",
+      now_idle: "常駐させるシーンをチェック",
+      now_running: (n) => `バックグラウンド監視中 · ${n} 件`,
+      btn_stop_all: "すべて停止",
+      custom_watch_ph: "監視する変化（例：在庫あり / ビルド完了）",
+      btn_start_custom: "監視開始",
+      tag_active: "稼働中",
+      tag_custom: "カスタム",
+      tag_clipped: "保存済",
+      sc_restock: "在庫復活・チケット販売を即通知",
+      tag_watch_restock: "在庫",
+      sc_build: "ビルド・DL完了を音声で通知",
+      tag_watch_build: "完了",
+      sc_sweep: "広告スキップ＆迷惑ポップ消去",
+      tag_sweep: "広告",
+      sc_catch: "会議・講義スライドを自動記録",
+      tag_catch: "ノート",
+      sc_voice: "呼出不要のオフライン音声操作",
+      tag_voice: "音声",
+      sc_guard: "画面共有の誤表示・添付忘れ警告",
+      tag_pro_guard: "誤爆防止",
+      sc_clip: "予定・請求・追跡番号を即抽出",
+      tag_pro_clip: "抽出",
+      btn_back: "戻る",
+      settings_title: "設定",
+      hero_tagline: "Reflex-First · カーソルを奪わない macOS 第六感",
+      pick_title: "モデルを選択",
+      pick_sub: "ローカル MLX もクラウドも利用可能。API キーはこの Mac 内のみ保存。",
+      prov_mlx: "ローカル MLX",
+      prov_ollama: "ローカル Ollama",
+      hint_mlx: "Apple Silicon オフライン推論（無料・通信不要）。",
+      hint_apus: "APUS-Reflex 超高速マルチモーダル決定 API。",
+      hint_typesafe: "TypeSafe AI Jev 決定エンドポイント。",
+      hint_google: "Google Gemini Decisions API。",
+      hint_openai: "OpenAI Decisions API。",
+      hint_openrouter: "OpenRouter 経由で視覚モデルに接続。",
+      hint_ollama: "ローカル Ollama (http://127.0.0.1:11434)。",
+      ph_key_saved: "••••••••（保存済み・上書き入力可）",
+      ph_key_apus: "API キー（ローカル接続時は空欄可）",
+      ph_key_generic: "API キーを入力",
+      btn_save_connect: "保存して接続",
+      btn_saved: "保存済",
+      msg_connected: "接続しました",
+      msg_saved: "設定を保存しました",
+      disc_perms: "権限とオフライン音声",
+      perm_ready: "準備完了",
+      perm_checking: "確認中",
+      perm_pending: (n) => `${n}/2 要許可`,
+      perm_screen: "画面収録",
+      perm_ax: "アクセシビリティ",
+      perm_whisper: "オフライン音声 Whisper",
+      perm_ok: "許可済",
+      perm_open: "設定を開く",
+      perm_opt: "手動導入",
+      btn_install_voice: "音声を導入",
+      voice_installing: "導入中...",
+      btn_retry: "再試行",
+      voice_need_install: "オフライン音声は未導入です。設定からワンクリック導入できます。",
+      disc_guide: "使い方ガイド＆ツアー",
+      disc_guide_meta: "3 ステップ",
+      guide_s1: "ローカル MLX またはクラウドモデルを選び「保存して接続」を押します。",
+      guide_s2: "画面収録とアクセシビリティを許可し、必要に応じてオフライン音声を導入します。",
+      guide_s3: "ホームで常駐シーンにチェックを入れるだけ。決済・削除は赤信号ブレーキが自動遮断します。",
+      guide_tip_chrome: "ヒント：裏画面の Chrome を監視する際は、スリープ防止のため窓の端を少し見える状態にしてください。",
+      btn_replay_tour: "ガイドを再再生",
+      tour_skip: "スキップ",
+      tour_prev: "戻る",
+      tour_next: "次へ",
+      tour_done: "はじめる",
+      tour_1_title: "APUS Reflex Dive へようこそ",
+      tour_1_desc: "右上でモデル状態の確認、4言語切替、? ボタンでいつでもこのガイドを再表示できます。",
+      tour_2_title: "テキスト・音声コマンドバー",
+      tour_2_desc: "やりたい操作を入力するかマイクを押すだけで、裏画面のアプリを即座に操作します。",
+      tour_3_title: "3つの安全実行モード",
+      tour_3_desc: "「指し示す」はクリックせず光輪案内、「裏で実行」はカーソルを動かさず操作、「自動操作」は決済・削除を赤信号で停止。",
+      tour_4_title: "チェックを入れるだけで即時常駐",
+      tour_4_desc: "在庫監視・広告消去・スライド自動ノートをチェック一つで開始、再タップで停止できます。",
+      tour_4_tip: "ヒント：Chrome 監視時は窓が100%隠れないようにすると安定します。",
+      tour_5_title: "ローカル MLX もクラウドも自由選択",
+      tour_5_desc: "Apple Silicon のオフライン MLX や APUS Reflex / OpenAI / Google / Ollama にすぐ切替可能。",
+      tour_6_title: "権限登録＆オフライン音声の手動導入",
+      tour_6_desc: "初回起動を軽量化するため、オフライン音声は必要な時だけここからワンクリックで導入できます。",
+      tour_6_tip: "まずは画面収録とアクセシビリティの許可だけで始められます。",
+      disc_quota: "クラウド枠とプラン",
+      quota_text: (rem, days) => `今月残り ${rem} 回 · ${days} 日後リセット`,
+      btn_activate: "有効化",
+      ref_label: "招待で双方 +2,000 回：",
+      btn_copy: "コピー",
+      btn_copied: "コピー済",
+      btn_claim: "受取",
+      btn_switch_mlx: "ローカル MLX",
+      btn_switched_mlx: "MLX 切替済",
+      btn_upgrade: "Pro にアップグレード",
+      btn_portal: "請求ポータル",
+      btn_update: "更新確認",
+      disc_adv: "詳細設定・YAML",
+      disc_adv_meta: "言語 · 安全 · YAML",
+      lbl_language: "表示言語 (Language)",
+      lbl_custom_url: "カスタム URL",
+      lbl_custom_model: "カスタムモデル名",
+      lbl_safety: "安全ブレーキ感度",
+      lbl_planner: "複数ステップ計画（ローカル CLI）",
+      pl_auto: "自動検出（Claude / Codex / Gemini / MLX）",
+      pl_none: "高速 Reflex のみ",
+      lbl_yaml: "コミュニティ YAML をインポート",
+      btn_import_yaml: "+ .yaml を選択",
+      btn_bridge: ":8787 ゲートウェイ開始",
+      btn_bridge_stop: ":8787 停止",
+      btn_install_cli: "rdive 導入",
+      btn_installed: "導入済",
+      btn_open_cfg: "設定ファイル",
+      btn_open_notes: "ノートを開く",
+      msg_pointing: "対象をハイライト中...",
+      msg_running: "実行中...",
+      msg_pointed: (l) => `発見：${l}`,
+      msg_not_found: "該当ボタンが見つかりません",
+      msg_braked: "赤信号安全ブレーキが作動しました",
+      msg_done: (q) => `完了：${q}`,
+      msg_stopped_all: "すべての監視を停止しました",
+      msg_clipping: "画面を解析して保存中...",
+      msg_clipped: (app, cat) => `${app} に保存（${cat}）`,
+      msg_pro_only: "Pro 限定機能です。右上の ⚙ から有効化できます",
+      msg_yaml_imported: (t) => `リストに追加しました：${t}`,
+    },
+    ko: {
+      htmlLang: "ko",
+      skip_to_input: "명령 입력창으로 이동",
+      status_ready: "대기 중",
+      status_offline: "모델 미연결",
+      status_disconnected: "오프라인",
+      status_running: (n) => `${n}개 실행 중`,
+      input_placeholder: "APUS Reflex Dive에게 무엇을 시킬까요...",
+      mode_point: "안내",
+      mode_background: "백그라운드",
+      mode_drive: "자동 실행",
+      cap_point: "화면 위에 링으로 안내만 합니다. 클릭하지 않습니다.",
+      cap_background: "백그라운드 창에서 조용히 실행. 커서는 그대로 유지.",
+      cap_drive: "다단계 자동 실행. 결제·삭제 시 즉시 빨간불 차단.",
+      window_all: "전체 화면 ▾",
+      window_label: "대상 창",
+      eyebrow_now: "지금 · 체크하면 즉시 실행",
+      btn_custom: "+ 추가",
+      now_idle: "백그라운드에서 지킬 장면을 체크하세요",
+      now_running: (n) => `백그라운드 감시 중 · ${n}개`,
+      btn_stop_all: "모두 중지",
+      custom_watch_ph: "감시할 변화 (예: 재입고 / 빌드 완료)",
+      btn_start_custom: "감시 시작",
+      tag_active: "실행 중",
+      tag_custom: "사용자",
+      tag_clipped: "저장됨",
+      sc_restock: "재입고·티켓 오픈 즉시 알림",
+      tag_watch_restock: "재입고",
+      sc_build: "빌드·다운로드·대기열 완료 음성 알림",
+      tag_watch_build: "완료감시",
+      sc_sweep: "광고 건너뛰기 및 팝업 자동 닫기",
+      tag_sweep: "광고제거",
+      sc_catch: "강의·회의 슬라이드 전환 자동 노트 저장",
+      tag_catch: "슬라이드",
+      sc_voice: "오프라인 음성 백그라운드 제어",
+      tag_voice: "음성",
+      sc_guard: "화면 공유 보호·첨부 누락 경고",
+      tag_pro_guard: "보호",
+      sc_clip: "일정·영수증·송장 원클릭 저장",
+      tag_pro_clip: "저장",
+      btn_back: "뒤로",
+      settings_title: "설정",
+      hero_tagline: "Reflex-First · 커서를 뺏지 않는 macOS 제6감",
+      pick_title: "모델 선택",
+      pick_sub: "로컬 MLX와 클라우드 모두 지원합니다. 키는 이 Mac에만 보관됩니다.",
+      prov_mlx: "로컬 MLX",
+      prov_ollama: "로컬 Ollama",
+      hint_mlx: "Apple Silicon 온디바이스 오프라인 추론 (무료).",
+      hint_apus: "APUS-Reflex 초고속 멀티모달 결정 엔드포인트.",
+      hint_typesafe: "TypeSafe AI Jev 결정 엔드포인트.",
+      hint_google: "Google Gemini Decisions API.",
+      hint_openai: "OpenAI Decisions API.",
+      hint_openrouter: "OpenRouter를 통한 시각 모델 연결.",
+      hint_ollama: "로컬 Ollama 서버 (http://127.0.0.1:11434).",
+      ph_key_saved: "•••••••• (저장됨 · 교체 시 입력)",
+      ph_key_apus: "API 키 (로컬 터널은 비워두기)",
+      ph_key_generic: "API 키 입력",
+      btn_save_connect: "저장 및 연결",
+      btn_saved: "저장됨",
+      msg_connected: "연결 성공",
+      msg_saved: "설정이 저장되었습니다",
+      disc_perms: "권한 확인 및 오프라인 음성",
+      perm_ready: "모두 준비됨",
+      perm_checking: "확인 중",
+      perm_pending: (n) => `${n}/2 필요`,
+      perm_screen: "화면 기록",
+      perm_ax: "손쉬운 사용 (AX)",
+      perm_whisper: "오프라인 Whisper 음성",
+      perm_ok: "허용됨",
+      perm_open: "설정 열기",
+      perm_opt: "선택 설치",
+      btn_install_voice: "음성 설치",
+      voice_installing: "설치 중...",
+      btn_retry: "다시 시도",
+      voice_need_install: "오프라인 음성이 아직 설치되지 않았습니다. 설정에서 원클릭 설치하세요.",
+      disc_guide: "사용 가이드 및 투어",
+      disc_guide_meta: "3단계",
+      guide_s1: "로컬 MLX 또는 클라우드 모델을 선택하고 '저장 및 연결'을 누르세요.",
+      guide_s2: "화면 기록 및 손쉬운 사용 권한을 허용하고, 필요 시 오프라인 음성을 원클릭 설치하세요.",
+      guide_s3: "홈에서 원하는 장면을 체크하면 즉시 실행되며 결제·삭제 시 빨간불 브레이크가 자동 차단합니다.",
+      guide_tip_chrome: "팁: 백그라운드 Chrome 감시 시 브라우저 절전을 막기 위해 창 모서리가 조금 보이게 두세요.",
+      btn_replay_tour: "가이드 다시 보기",
+      tour_skip: "건너뛰기",
+      tour_prev: "이전",
+      tour_next: "다음",
+      tour_done: "시작하기",
+      tour_1_title: "APUS Reflex Dive 시작하기",
+      tour_1_desc: "상단에서 연결 상태를 확인하고 4개 언어 전환 및 ? 버튼으로 언제든 가이드를 다시 볼 수 있습니다.",
+      tour_2_title: "텍스트·음성 명령 캡슐",
+      tour_2_desc: "원하는 작업을 입력하거나 마이크 버튼을 눌러 백그라운드 앱을 바로 제어하세요.",
+      tour_3_title: "3가지 안전 실행 모드",
+      tour_3_desc: "'안내'는 클릭 없이 링 표시, '백그라운드'는 커서 이동 없이 실행, '자동 실행'은 결제·삭제 시 빨간불 차단.",
+      tour_4_title: "체크 한 번으로 즉시 상주 감시",
+      tour_4_desc: "재입고 알림·광고 닫기·슬라이드 자동 노트를 체크박스처럼 켜고 끌 수 있습니다.",
+      tour_4_tip: "팁: 백그라운드 Chrome 감시 시 창이 100% 가려지지 않게 두세요.",
+      tour_5_title: "로컬 MLX 및 클라우드 모델 선택",
+      tour_5_desc: "Apple Silicon 로컬 MLX, APUS Reflex, TypeSafe, Google, OpenAI, Ollama를 자유롭게 전환합니다.",
+      tour_6_title: "권한 등록 및 오프라인 음성 설치",
+      tour_6_desc: "빠른 초기 설치를 위해 오프라인 음성은 필요할 때만 여기서 원클릭 설치할 수 있습니다.",
+      tour_6_tip: "화면 기록과 손쉬운 사용 권한만 허용하면 바로 사용할 수 있습니다.",
+      disc_quota: "클라우드 한도 및 구독",
+      quota_text: (rem, days) => `이번 달 잔여 ${rem}회 · ${days}일 후 초기화`,
+      btn_activate: "활성화",
+      ref_label: "친구 초대 (각 +2,000회): ",
+      btn_copy: "복사",
+      btn_copied: "복사됨",
+      btn_claim: "받기",
+      btn_switch_mlx: "로컬 MLX 전환",
+      btn_switched_mlx: "MLX 전환됨",
+      btn_upgrade: "Pro 업그레이드",
+      btn_portal: "결제 관리",
+      btn_update: "업데이트 확인",
+      disc_adv: "고급 옵션 및 YAML",
+      disc_adv_meta: "언어 · 안전 · YAML",
+      lbl_language: "언어 (Language)",
+      lbl_custom_url: "사용자 지정 URL",
+      lbl_custom_model: "사용자 지정 모델명",
+      lbl_safety: "안전 브레이크 민감도",
+      lbl_planner: "다단계 플래너 (로컬 CLI)",
+      pl_auto: "자동 감지 (Claude / Codex / Gemini / MLX)",
+      pl_none: "고속 Reflex 전용",
+      lbl_yaml: "커뮤니티 YAML 장면 가져오기",
+      btn_import_yaml: "+ .yaml 선택",
+      btn_bridge: ":8787 브리지 시작",
+      btn_bridge_stop: ":8787 중지",
+      btn_install_cli: "rdive 설치",
+      btn_installed: "설치됨",
+      btn_open_cfg: "설정 열기",
+      btn_open_notes: "노트 열기",
+      msg_pointing: "대상 위치 안내 중...",
+      msg_running: "실행 중...",
+      msg_pointed: (l) => `위치 확인: ${l}`,
+      msg_not_found: "일치하는 버튼을 찾지 못했습니다",
+      msg_braked: "빨간불 안전 브레이크로 차단됨",
+      msg_done: (q) => `완료: ${q}`,
+      msg_stopped_all: "모든 백그라운드 감시를 중지했습니다",
+      msg_clipping: "화면 분석 및 저장 중...",
+      msg_clipped: (app, cat) => `${app}에 저장됨 (${cat})`,
+      msg_pro_only: "Pro 전용 기능입니다. 오른쪽 상단 ⚙에서 활성화하세요",
+      msg_yaml_imported: (t) => `목록에 추가됨: ${t}`,
+    },
+  };
+
+  function t(key, ...args) {
+    const dict = I18N[currentLang] || I18N.zh;
+    const val = dict[key] ?? I18N.en[key] ?? key;
+    return typeof val === "function" ? val(...args) : val;
+  }
+
+  function applyLanguage(lang) {
+    currentLang = I18N[lang] ? lang : "zh";
+    document.documentElement.lang = t("htmlLang");
+    try {
+      window.localStorage.setItem("rdive_lang", currentLang);
+    } catch (_e) {}
+
+    if ($("selLang")) $("selLang").value = currentLang;
+    if ($("selLangSettings")) $("selLangSettings").value = currentLang;
+
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    $("quickInput").placeholder = t("input_placeholder");
+    $("inpCustomWatch").placeholder = t("custom_watch_ph");
+    const winSel = $("selTargetWindow");
+    if (winSel && winSel.options.length > 0 && winSel.options[0].value === "") {
+      winSel.options[0].textContent = t("window_all");
+    }
+    setExecMode(execMode);
+    if (state) {
+      renderStatus(state);
+      syncProviderInput($("selProviderPreset").value, state.config);
+    } else {
+      $("healthText").textContent = t("status_ready");
+      $("permSummaryMeta").textContent = t("perm_checking");
+      renderChecklist({});
+      syncProviderInput($("selProviderPreset").value, null);
+    }
+    if (tourIndex >= 0) renderTourStep(tourIndex);
+  }
+
+  const PROVIDER_DEFAULTS = {
+    mlx: { backend: "mlx", hintKey: "hint_mlx", isKey: false },
+    apus: { backend: "remote", protocol: "apus", url: "http://127.0.0.1:8100", model: "APUS-Reflex2.1", hintKey: "hint_apus", isKey: true },
+    typesafe: { backend: "remote", protocol: "typesafe", url: "https://api.typesafe.ai/v1", model: "jev-latest", hintKey: "hint_typesafe", isKey: true },
+    google: { backend: "remote", protocol: "google", url: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-decision-1", hintKey: "hint_google", isKey: true },
+    openai: { backend: "remote", protocol: "openai", url: "https://api.openai.com/v1", model: "gpt-6-luna", hintKey: "hint_openai", isKey: true },
+    openrouter: { backend: "remote", protocol: "openrouter", url: "https://openrouter.ai/api/v1", model: "typesafe/jev-1.14", hintKey: "hint_openrouter", isKey: true },
+    ollama: { backend: "ollama", hintKey: "hint_ollama", isKey: false },
+  };
+
+  const SCENE_ACTIVE_KEY = {
+    watch_restock: "watch:restock",
+    watch_build: "watch:build",
+    sweep: "sweep",
+    catch: "catch",
+    voice: "voice",
+  };
+
+  const MODE_IDX = { point: 0, background: 1, drive: 2 };
+
+  async function api(path, options = {}) {
+    const headers = { Accept: "application/json", ...(options.headers || {}) };
+    if (TOKEN) headers["X-ReflexDive-Token"] = TOKEN;
+    if (options.body && typeof options.body !== "string") {
+      headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(options.body);
+    }
+    const resp = await fetch(path, { ...options, headers });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    return data;
+  }
+
+  function showLatest(text, level = "green", timeText = "") {
+    const strip = $("latestStrip");
+    if (!text) {
+      strip.hidden = true;
+      return;
+    }
+    strip.hidden = false;
+    $("latestDot").dataset.level = level;
+    $("quickFeedback").textContent = text;
+    $("latestTime").textContent = timeText;
+  }
+
+  function flashButton(btn, label, duration = 1500) {
+    if (!btn) return;
+    const prev = btn.textContent;
+    btn.textContent = label;
+    btn.disabled = true;
+    window.setTimeout(() => {
+      btn.textContent = prev;
+      btn.disabled = false;
+    }, duration);
+  }
+
+  /* View Switching */
+  function showView(view) {
+    const isSettings = view === "settings";
+    $("appShell").dataset.view = isSettings ? "settings" : "home";
+    $("viewHome").hidden = isSettings;
+    $("viewSettings").hidden = !isSettings;
+  }
+
+  $("btnOpenSettings").addEventListener("click", () => showView("settings"));
+  $("btnBackHome").addEventListener("click", () => showView("home"));
+
+  $("selLang").addEventListener("change", (e) => applyLanguage(e.target.value));
+  $("selLangSettings").addEventListener("change", (e) => applyLanguage(e.target.value));
+
+  /* 3-Way Apple Segmented Control */
+  function setExecMode(mode) {
+    if (!(mode in MODE_IDX)) return;
+    execMode = mode;
+    $("appShell").dataset.mode = mode;
+    $("modeThumb").style.transform = `translateX(${MODE_IDX[mode] * 100}%)`;
+    $("modeCaption").textContent = t(`cap_${mode}`);
+    document.querySelectorAll("[data-exec-mode]").forEach((b) => {
+      b.setAttribute("aria-checked", String(b.dataset.execMode === mode));
+    });
+  }
+
+  document.querySelectorAll("[data-exec-mode]").forEach((b) => {
+    b.addEventListener("click", () => setExecMode(b.dataset.execMode));
+  });
+
+  /* Keyboard Shortcuts */
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      showView("home");
+      $("quickInput").focus();
+    } else if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+      e.preventDefault();
+      showView($("appShell").dataset.view === "settings" ? "home" : "settings");
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "r") {
+      e.preventDefault();
+      loadAll(true);
+    } else if (e.key === "Escape") {
+      if (tourIndex >= 0) closeTour();
+      else if ($("appShell").dataset.view === "settings") showView("home");
+      else $("quickAddRow").hidden = true;
+    }
+  });
+
+  function syncProviderInput(provKey, cfg = null) {
+    const meta = PROVIDER_DEFAULTS[provKey] || PROVIDER_DEFAULTS.apus;
+    const inp = $("inpPrimaryValue");
+    inp.type = meta.isKey ? "password" : "text";
+    $("pickHint").textContent = t(meta.hintKey);
+    if (provKey === "mlx") {
+      inp.placeholder = "mlx-community/Qwen2.5-VL-7B-Instruct-4bit";
+      inp.value = (cfg && cfg.mlx_model) || recommendedMlx;
+    } else if (provKey === "ollama") {
+      inp.placeholder = "qwen2.5vl:7b";
+      inp.value = (cfg && cfg.ollama_model) || "qwen2.5vl:7b";
+    } else {
+      inp.value = "";
+      inp.placeholder = cfg && cfg.has_api_key ? t("ph_key_saved") : provKey === "apus" ? t("ph_key_apus") : t("ph_key_generic");
+      if (meta.url) $("inpRemoteUrl").value = meta.url;
+      if (meta.model) $("inpRemoteModel").value = meta.model;
+    }
+  }
+
+  $("selProviderPreset").addEventListener("change", (e) => {
+    syncProviderInput(e.target.value, state ? state.config : null);
+  });
+
+  function renderChecklist(active) {
+    const activeMap = active || {};
+    const activeCount = Object.keys(activeMap).length;
+    $("stopAllBtn").hidden = activeCount === 0;
+    $("nowTitle").textContent = activeCount > 0 ? t("now_running", activeCount) : t("now_idle");
+
+    document.querySelectorAll(".scene-row[data-scene]").forEach((row) => {
+      const id = row.dataset.scene;
+      const tag = row.querySelector(".scene-tag");
+      const procKey = SCENE_ACTIVE_KEY[id];
+      const isOn = Boolean(procKey && activeMap[procKey]);
+      row.setAttribute("aria-checked", String(isOn));
+      if (tag) tag.textContent = isOn ? t("tag_active") : t(`tag_${id}`);
+    });
+
+    const customUl = $("homeYamlList");
+    customUl.innerHTML = "";
+    const yamlLogo = `<span class="scene-logo teal" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span>`;
+    const checkSvg = `<span class="check-circle" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>`;
+
+    (communityRecipes || [])
+      .filter((r) => !r.builtin)
+      .forEach((rec) => {
+        const isOn = Boolean(activeMap[`recipe:${rec.id}`]);
+        const li = document.createElement("li");
+        li.innerHTML = `<button class="scene-row" role="checkbox" aria-checked="${isOn}" type="button">${checkSvg}${yamlLogo}<span class="scene-text"></span><span class="scene-tag"></span></button>`;
+        li.querySelector(".scene-text").textContent = rec.title;
+        li.querySelector(".scene-tag").textContent = isOn ? t("tag_active") : t("tag_custom");
+        li.querySelector("button").addEventListener("click", async () => {
+          await api("/api/action", {
+            method: "POST",
+            body: { action: "run_recipe", recipe_id: rec.id, window: selectedWindow },
+          });
+          loadAll(false);
+        });
+        customUl.appendChild(li);
+      });
+
+    Object.entries(activeMap).forEach(([k, info]) => {
+      if (!k.startsWith("watch:") || k === "watch:restock" || k === "watch:build") return;
+      const li = document.createElement("li");
+      li.innerHTML = `<button class="scene-row" role="checkbox" aria-checked="true" type="button">${checkSvg}${yamlLogo}<span class="scene-text"></span><span class="scene-tag"></span></button>`;
+      li.querySelector(".scene-text").textContent = info.summary || k;
+      li.querySelector(".scene-tag").textContent = t("tag_active");
+      li.querySelector("button").addEventListener("click", async () => {
+        await api("/api/action", { method: "POST", body: { action: "stop_recipe", name: k } });
+        loadAll(false);
+      });
+      customUl.appendChild(li);
+    });
+  }
+
+  function renderPermissions(perms) {
+    const vi = perms.voice_install || { status: "idle", detail: "" };
+    const rows = [
+      { name: t("perm_screen"), ok: perms.screen_recording, pane: "Privacy_ScreenCapture" },
+      { name: t("perm_ax"), ok: perms.accessibility, pane: "Privacy_Accessibility" },
+      { name: t("perm_whisper"), ok: Boolean(perms.local_whisper || vi.status === "installed"), pane: null, isVoice: true },
+    ];
+    const okCore = (perms.screen_recording ? 1 : 0) + (perms.accessibility ? 1 : 0);
+    $("permSummaryMeta").textContent = okCore === 2 ? t("perm_ready") : t("perm_pending", okCore);
+    if ($("voiceInstallFeedback")) {
+      $("voiceInstallFeedback").textContent = vi.status === "error" || vi.status === "installing" ? vi.detail || "" : "";
+    }
+    const list = $("permList");
+    list.innerHTML = "";
+    rows.forEach((r) => {
+      const li = document.createElement("li");
+      li.className = "perm-row";
+      li.innerHTML = `<span></span><span class="pr"></span>`;
+      li.querySelector("span:first-child").textContent = r.name;
+      const right = li.querySelector(".pr");
+      if (r.ok) {
+        right.innerHTML = `<span class="badge-ok">${t("perm_ok")}</span>`;
+      } else if (r.pane) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip-btn";
+        b.textContent = t("perm_open");
+        b.addEventListener("click", () =>
+          api("/api/action", { method: "POST", body: { action: "open_privacy", pane: r.pane } })
+        );
+        right.appendChild(b);
+      } else if (r.isVoice) {
+        if (vi.status === "installing") {
+          right.innerHTML = `<span class="badge-amber">${t("voice_installing")}</span>`;
+        } else {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "chip-btn coral-tint";
+          b.textContent = vi.status === "error" ? t("btn_retry") : t("btn_install_voice");
+          b.addEventListener("click", async () => {
+            b.disabled = true;
+            b.textContent = t("voice_installing");
+            await api("/api/action", { method: "POST", body: { action: "install_voice" } });
+            loadAll(false);
+          });
+          right.appendChild(b);
+        }
+      } else {
+        right.innerHTML = `<span class="muted">${t("perm_opt")}</span>`;
+      }
+      list.appendChild(li);
+    });
+  }
+
+  function renderWindows(windows) {
+    const sel = $("selTargetWindow");
+    const prev = selectedWindow;
+    sel.innerHTML = `<option value="">${t("window_all")}</option>`;
+    (windows || []).forEach((w) => {
+      const opt = document.createElement("option");
+      opt.value = String(w.window_id);
+      opt.textContent = `${w.app_name} ▾`;
+      sel.appendChild(opt);
+    });
+    if (Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+  }
+
+  $("selTargetWindow").addEventListener("change", (e) => {
+    selectedWindow = e.target.value;
+  });
+
+  function renderStatus(data) {
+    state = data;
+    const cfg = data.config;
+    const h = data.health;
+    const active = data.active || {};
+    const activeCount = Object.keys(active).length;
+
+    $("versionLabel").textContent = `v${data.version}`;
+    recommendedMlx = data.hardware.recommended_model || recommendedMlx;
+
+    const dot = $("healthDot");
+    const txt = $("healthText");
+    if (activeCount > 0) {
+      dot.dataset.state = "running";
+      txt.textContent = t("status_running", activeCount);
+    } else if (h.ok) {
+      dot.dataset.state = "ok";
+      txt.textContent = t("status_ready");
+    } else {
+      dot.dataset.state = "offline";
+      txt.textContent = t("status_offline");
+    }
+
+    $("btnVoiceToggle").setAttribute("aria-pressed", String(Boolean(active.voice)));
+    $("btnBridgeToggle").setAttribute("aria-pressed", String(Boolean(active.bridge)));
+    $("btnBridgeToggle").textContent = active.bridge ? t("btn_bridge_stop") : t("btn_bridge");
+
+    const tag = document.activeElement ? document.activeElement.tagName : "";
+    if (tag !== "INPUT" && tag !== "SELECT") {
+      const prov =
+        cfg.backend === "mlx"
+          ? "mlx"
+          : cfg.backend === "ollama"
+          ? "ollama"
+          : cfg.remote_protocol && PROVIDER_DEFAULTS[cfg.remote_protocol]
+          ? cfg.remote_protocol
+          : "apus";
+      $("selProviderPreset").value = prov;
+      syncProviderInput(prov, cfg);
+      $("inpRemoteUrl").value = cfg.reflex_url;
+      $("inpRemoteModel").value = cfg.reflex_model;
+      $("selPlanner").value = cfg.planner_provider;
+      $("rngRisk").value = String(cfg.risk_threshold);
+      $("lblRiskSummary").textContent = Number(cfg.risk_threshold).toFixed(2);
+    }
+
+    renderPermissions(data.permissions);
+    renderChecklist(active);
+  }
+
+  async function loadAll(refresh = false) {
+    try {
+      const [st, winData, recData] = await Promise.all([
+        api(`/api/status?refresh=${refresh ? "1" : "0"}`),
+        api("/api/windows"),
+        api("/api/recipes").catch(() => ({ recipes: [] })),
+      ]);
+      communityRecipes = recData.recipes || [];
+      renderStatus(st);
+      renderWindows(winData.windows || []);
+    } catch (_e) {
+      $("healthDot").dataset.state = "offline";
+      $("healthText").textContent = t("status_disconnected");
+    }
+  }
+
+  /* Tap-to-Check Scene Handlers */
+  document.querySelectorAll(".scene-row[data-scene]").forEach((row) => {
+    row.addEventListener("click", async () => {
+      const id = row.dataset.scene;
+      try {
+        if (id === "watch_restock") {
+          await api("/api/action", {
+            method: "POST",
+            body: {
+              action: "watch_toggle",
+              key: "watch:restock",
+              label: t("tag_watch_restock"),
+              window: selectedWindow,
+              until: "页面出现有货、现货、加入购物车、立即购买或 In Stock",
+              then: "点击加入购物车",
+              speak: true,
+            },
+          });
+        } else if (id === "watch_build") {
+          await api("/api/action", {
+            method: "POST",
+            body: {
+              action: "watch_toggle",
+              key: "watch:build",
+              label: t("tag_watch_build"),
+              window: selectedWindow,
+              until: "出现 Build Passed、All tests passed、下载完成、100% 或 Ready",
+              speak: true,
+            },
+          });
+        } else if (id === "sweep") {
+          await api("/api/action", { method: "POST", body: { action: "sweep_toggle", window: selectedWindow } });
+        } else if (id === "catch") {
+          await api("/api/action", { method: "POST", body: { action: "catch_toggle", window: selectedWindow } });
+        } else if (id === "voice") {
+          if (state && state.permissions && state.permissions.voice_runtime === false) {
+            showLatest(t("voice_need_install"), "amber");
+            showView("settings");
+            if ($("permDisclosure")) $("permDisclosure").open = true;
+            return;
+          }
+          await api("/api/action", { method: "POST", body: { action: "voice_toggle", window: selectedWindow } });
+        }
+        loadAll(false);
+      } catch (err) {
+        showLatest(String(err.message || ""), "amber");
+      }
+    });
+  });
+
+  $("btnToggleQuickAdd").addEventListener("click", () => {
+    const row = $("quickAddRow");
+    row.hidden = !row.hidden;
+    if (!row.hidden) $("inpCustomWatch").focus();
+  });
+
+  $("btnAddCustomWatch").addEventListener("click", async () => {
+    const cond = $("inpCustomWatch").value.trim();
+    if (!cond) {
+      $("inpCustomWatch").focus();
+      return;
+    }
+    const key = `watch:custom_${Date.now().toString(36).slice(-4)}`;
+    await api("/api/action", {
+      method: "POST",
+      body: { action: "watch_toggle", key, label: cond.slice(0, 22), window: selectedWindow, until: cond, speak: true },
+    });
+    $("inpCustomWatch").value = "";
+    $("quickAddRow").hidden = true;
+    loadAll(false);
+  });
+
+  async function runCapsule() {
+    const q = $("quickInput").value.trim();
+    if (!q) {
+      $("quickInput").focus();
+      return;
+    }
+    showLatest(execMode === "point" ? t("msg_pointing") : t("msg_running"), "amber");
+    try {
+      const body =
+        execMode === "point"
+          ? { action: "point", query: q, window: selectedWindow }
+          : { action: "do", goal: q, window: selectedWindow };
+      const res = await api("/api/action", { method: "POST", body });
+      const sec = res.ms != null ? `${(res.ms / 1000).toFixed(1)}s` : "";
+      if (execMode === "point") {
+        showLatest(res.found ? t("msg_pointed", res.label) : t("msg_not_found"), res.found ? "green" : "amber", sec);
+      } else if (res.stopped_by_safety) {
+        showLatest(t("msg_braked"), "red", sec);
+      } else {
+        showLatest(res.completed ? t("msg_done", q) : res.notes || "", res.completed ? "green" : "amber", sec);
+      }
+      loadAll(false);
+    } catch (err) {
+      showLatest(err.message, "red");
+    }
+  }
+
+  $("btnRunCapsule").addEventListener("click", runCapsule);
+  $("quickInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runCapsule();
+    }
+  });
+
+  $("statusPillBtn").addEventListener("click", () => {
+    if (state && !state.health.ok) showView("settings");
+    else loadAll(true);
+  });
+
+  $("btnVoiceToggle").addEventListener("click", async () => {
+    if (state && state.permissions && state.permissions.voice_runtime === false) {
+      showLatest(t("voice_need_install"), "amber");
+      showView("settings");
+      if ($("permDisclosure")) $("permDisclosure").open = true;
+      return;
+    }
+    await api("/api/action", { method: "POST", body: { action: "voice_toggle", window: selectedWindow } });
+    loadAll(false);
+  });
+
+  $("stopAllBtn").addEventListener("click", async () => {
+    await api("/api/action", { method: "POST", body: { action: "stop_all" } });
+    showLatest(t("msg_stopped_all"), "green");
+    loadAll(false);
+  });
+
+  $("rngRisk").addEventListener("input", (e) => {
+    $("lblRiskSummary").textContent = Number(e.target.value).toFixed(2);
+  });
+
+  $("btnSaveConfig").addEventListener("click", async () => {
+    const prov = $("selProviderPreset").value;
+    const meta = PROVIDER_DEFAULTS[prov] || PROVIDER_DEFAULTS.apus;
+    const val = $("inpPrimaryValue").value.trim();
+    const patch = {
+      backend: meta.backend,
+      planner_provider: $("selPlanner").value,
+      risk_threshold: Number($("rngRisk").value),
+    };
+    if (prov === "mlx") {
+      if (val) patch.mlx_model = val;
+    } else if (prov === "ollama") {
+      if (val) patch.ollama_model = val;
+    } else {
+      patch.remote_protocol = meta.protocol || "auto";
+      patch.reflex_url = $("inpRemoteUrl").value.trim() || meta.url;
+      patch.reflex_model = $("inpRemoteModel").value.trim() || meta.model;
+      patch.api_key = val ? val : "__KEEP__";
+    }
+    const res = await api("/api/config", { method: "POST", body: patch });
+    if (res.status) renderStatus(res.status);
+    flashButton($("btnSaveConfig"), t("btn_saved"));
+    $("configFeedback").textContent = res.status && res.status.health.ok ? t("msg_connected") : t("msg_saved");
+  });
+
+  $("yamlFileInput").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = await api("/api/action", { method: "POST", body: { action: "import_recipe", yaml_text: text } });
+      communityRecipes = res.recipes || communityRecipes;
+      renderChecklist(state ? state.active : {});
+      $("yamlFeedback").textContent = t("msg_yaml_imported", res.recipe.title);
+    } catch (err) {
+      $("yamlFeedback").textContent = err.message;
+    }
+  });
+
+  $("btnBridgeToggle").addEventListener("click", async () => {
+    await api("/api/action", { method: "POST", body: { action: "bridge_toggle", port: 8787 } });
+    loadAll(false);
+  });
+  $("btnInstallCli").addEventListener("click", async () => {
+    await api("/api/action", { method: "POST", body: { action: "install_cli" } });
+    flashButton($("btnInstallCli"), t("btn_installed"));
+  });
+  $("btnOpenConfig").addEventListener("click", () => api("/api/action", { method: "POST", body: { action: "open_config" } }));
+  $("btnOpenCaptures").addEventListener("click", () => api("/api/action", { method: "POST", body: { action: "open_captures" } }));
+
+  /* ==================== APPLE-STYLE SPOTLIGHT COACHMARK TOUR ==================== */
+  const TOUR_STEPS = [
+    { view: "home", targetId: "topbarAnchor", titleKey: "tour_1_title", descKey: "tour_1_desc" },
+    { view: "home", targetId: "capsuleAnchor", titleKey: "tour_2_title", descKey: "tour_2_desc" },
+    { view: "home", targetId: "modeAnchor", titleKey: "tour_3_title", descKey: "tour_3_desc" },
+    { view: "home", targetId: "checklistAnchor", titleKey: "tour_4_title", descKey: "tour_4_desc", tipKey: "tour_4_tip" },
+    { view: "settings", targetId: "pickSectionAnchor", titleKey: "tour_5_title", descKey: "tour_5_desc" },
+    { view: "settings", targetId: "permDisclosure", titleKey: "tour_6_title", descKey: "tour_6_desc", tipKey: "tour_6_tip", openPerm: true },
+  ];
+
+  function renderTourStep(idx) {
+    if (idx < 0 || idx >= TOUR_STEPS.length) return;
+    tourIndex = idx;
+    const step = TOUR_STEPS[idx];
+    showView(step.view);
+    if (step.openPerm && $("permDisclosure")) {
+      $("permDisclosure").open = true;
+    }
+    const overlay = $("tourOverlay");
+    overlay.hidden = false;
+
+    $("tourStepBadge").textContent = `${idx + 1} / ${TOUR_STEPS.length}`;
+    $("tourTitle").textContent = t(step.titleKey);
+    $("tourDesc").textContent = t(step.descKey);
+    const tipEl = $("tourTip");
+    if (step.tipKey) {
+      tipEl.textContent = t(step.tipKey);
+      tipEl.hidden = false;
+    } else {
+      tipEl.hidden = true;
+    }
+
+    $("btnTourPrev").hidden = idx === 0;
+    $("btnTourNext").textContent = idx === TOUR_STEPS.length - 1 ? t("tour_done") : t("tour_next");
+
+    const dots = $("tourDots");
+    dots.innerHTML = "";
+    TOUR_STEPS.forEach((_, i) => {
+      const d = document.createElement("span");
+      d.className = `tour-dot${i === idx ? " active" : ""}`;
+      dots.appendChild(d);
+    });
+
+    window.requestAnimationFrame(() => {
+      const target = $(step.targetId);
+      const shellRect = $("appShell").getBoundingClientRect();
+      if (!target) return;
+      if (step.view === "settings" && target.scrollIntoView) {
+        target.scrollIntoView({ block: "nearest" });
+      }
+      const r = target.getBoundingClientRect();
+      const pad = 4;
+      const top = Math.max(shellRect.top + 4, r.top - pad);
+      const left = Math.max(shellRect.left + 6, r.left - pad);
+      const width = Math.min(shellRect.width - 12, r.width + pad * 2);
+      const maxH = Math.max(48, window.innerHeight - top - 8);
+      const height = Math.min(maxH, r.height + pad * 2);
+
+      const spot = $("tourSpotlight");
+      spot.style.top = `${top}px`;
+      spot.style.left = `${left}px`;
+      spot.style.width = `${width}px`;
+      spot.style.height = `${height}px`;
+
+      const card = $("tourCard");
+      const cardW = Math.min(344, shellRect.width - 24);
+      card.style.width = `${cardW}px`;
+      card.style.left = `${shellRect.left + (shellRect.width - cardW) / 2}px`;
+
+      const cardH = card.offsetHeight || 168;
+      const spaceBelow = window.innerHeight - (top + height);
+      const spaceAbove = top - shellRect.top;
+      let cardTop = top + height + 12;
+      if (spaceBelow < cardH + 14 && spaceAbove >= spaceBelow) {
+        cardTop = Math.max(shellRect.top + 8, top - cardH - 10);
+      } else if (cardTop + cardH > window.innerHeight - 10) {
+        cardTop = Math.max(shellRect.top + 8, window.innerHeight - cardH - 10);
+      }
+      card.style.top = `${cardTop}px`;
+    });
+  }
+
+  function startTour(stepIdx = 0) {
+    renderTourStep(Math.max(0, Math.min(TOUR_STEPS.length - 1, stepIdx)));
+  }
+
+  function closeTour() {
+    tourIndex = -1;
+    $("tourOverlay").hidden = true;
+    try {
+      window.localStorage.setItem("rdive_tour_done", "1");
+    } catch (_e) {}
+    showView("home");
+  }
+
+  if ($("btnOpenTour")) $("btnOpenTour").addEventListener("click", () => startTour(0));
+  if ($("btnReplayTour")) $("btnReplayTour").addEventListener("click", () => startTour(0));
+  if ($("btnTourSkip")) $("btnTourSkip").addEventListener("click", closeTour);
+  if ($("btnTourPrev")) $("btnTourPrev").addEventListener("click", () => renderTourStep(tourIndex - 1));
+  if ($("btnTourNext")) {
+    $("btnTourNext").addEventListener("click", () => {
+      if (tourIndex >= TOUR_STEPS.length - 1) closeTour();
+      else renderTourStep(tourIndex + 1);
+    });
+  }
+  window.addEventListener("resize", () => {
+    if (tourIndex >= 0) renderTourStep(tourIndex);
+  });
+
+  // Boot & Auto-Detect Language (URL ?lang= > localStorage > browser navigator.language)
+  if (params.get("mode") === "popover") $("appShell").classList.add("popover-mode");
+  if (params.get("view") === "settings") showView("settings");
+
+  const urlLang = (params.get("lang") || "").toLowerCase().slice(0, 2);
+  let savedLang = "";
+  let tourDone = "";
+  try {
+    savedLang = window.localStorage.getItem("rdive_lang") || "";
+    tourDone = window.localStorage.getItem("rdive_tour_done") || "";
+  } catch (_e) {}
+  const navLang = (navigator.language || "zh").toLowerCase().slice(0, 2);
+  const initialLang = I18N[urlLang] ? urlLang : I18N[savedLang] ? savedLang : I18N[navLang] ? navLang : "en";
+
+  applyLanguage(initialLang);
+  setExecMode("background");
+  loadAll(true);
+
+  const tourParam = params.get("tour");
+  if (tourParam && tourParam !== "0") {
+    const stepNum = Math.max(1, parseInt(tourParam, 10) || 1);
+    window.setTimeout(() => startTour(stepNum - 1), 220);
+  } else if (!tourDone && tourParam !== "0" && params.get("view") !== "settings") {
+    window.setTimeout(() => startTour(0), 320);
+  }
+
+  window.setInterval(() => loadAll(false), 4500);
+})();
