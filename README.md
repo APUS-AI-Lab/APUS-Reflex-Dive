@@ -164,7 +164,7 @@ hdiutil verify "$DMG"
 shasum -a 256 "$WHEEL" "$DMG"
 ```
 
-The native build compiles the Swift launcher, packages the Python source and web UI, and signs the app ad hoc by default. The first launch needs a Python runtime. The installer can download dependencies. The smoke test above pins the checkout interpreter, invokes the bundled CLI without opening a window, then checks that startup preserved the signature.
+The native build compiles the Swift launcher with a macOS 14.0 deployment target, verifies the Mach-O minimum, packages the Python source and web UI, and signs the app ad hoc by default. A deployment target check alone cannot prove compatibility with an older OS. The first launch needs a Python runtime. The installer can download dependencies. The smoke test above pins the checkout interpreter, invokes the bundled CLI without opening a window, then checks that startup preserved the signature.
 
 For distribution, use a configured Developer ID via `APPLE_SIGN_IDENTITY`. Supplying `APPLE_NOTARY_PROFILE` also submits the DMG to Apple for notarization. Only set these variables for authorized releases. Local signature and disk-image checks do not establish notarization.
 

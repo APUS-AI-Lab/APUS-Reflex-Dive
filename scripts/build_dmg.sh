@@ -22,6 +22,7 @@ if [[ ! -x "$PYTHON" ]]; then
 fi
 VERSION="$("$PYTHON" -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' "$ROOT/pyproject.toml")"
 ARCH="$(uname -m)"
+MACOS_MIN="14.0"
 APP_NAME="APUS Reflex Dive"
 DIST_DIR="$ROOT/dist"
 DMG_NAME="APUS-Reflex-Dive-${VERSION}-${ARCH}.dmg"
@@ -62,10 +63,19 @@ find "$APP_BUNDLE/Contents/Resources/app" -name "__pycache__" -type d -exec rm -
 
 # 3. Compile native Swift Mach-O Popover + WebKit Menu Bar shell (clean macOS TCC identity!)
 /usr/bin/swiftc -O \
+  -target "${ARCH}-apple-macosx${MACOS_MIN}" \
   -framework AppKit \
   -framework WebKit \
   -o "$APP_BUNDLE/Contents/MacOS/APUSReflexDive" \
   "$ROOT/scripts/macos_app_main.swift"
+
+# The deployment target stored in Mach-O must agree with the bundle metadata.
+COMPILED_MIN="$(/usr/bin/otool -l "$APP_BUNDLE/Contents/MacOS/APUSReflexDive" | awk '$1 == "minos" {print $2}')"
+if [[ "$COMPILED_MIN" != "$MACOS_MIN" ]]; then
+  echo "Unexpected Mach-O minimum macOS version: $COMPILED_MIN (expected $MACOS_MIN)" >&2
+  exit 1
+fi
+echo "==> Verified launcher deployment target: macOS $MACOS_MIN"
 
 # 4. Write Info.plist
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
@@ -94,7 +104,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key>
   <string>${VERSION}</string>
   <key>LSMinimumSystemVersion</key>
-  <string>14.0</string>
+  <string>${MACOS_MIN}</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>

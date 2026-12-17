@@ -189,3 +189,11 @@ def test_clone_commands_and_installer_share_the_canonical_repository():
     assert f"git clone {url}.git\ncd APUS-Reflex-Dive" in readme
     assert url + ".git" in (ROOT / "scripts/install.sh").read_text()
     assert url + "/blob/main/" in (ROOT / ".github/pull_request_template.md").read_text()
+
+
+def test_native_launcher_and_bundle_declare_same_deployment_target():
+    script = (ROOT / "scripts/build_dmg.sh").read_text()
+    assert 'MACOS_MIN="14.0"' in script
+    assert '-target "${ARCH}-apple-macosx${MACOS_MIN}"' in script
+    assert "<key>LSMinimumSystemVersion</key>\n  <string>${MACOS_MIN}</string>" in script
+    assert "/usr/bin/otool -l" in script
