@@ -202,7 +202,7 @@ function nextSlide() {
     <li>Apple M5 端侧 Vision OCR 耗时：33 ms，零额外模型下载</li>
     <li>Watchdog 后台盯屏命中概率：0.996，静止帧 0 GPU 消耗</li>
     <li>三区安全刹车：付款 / 删除 / 密码字段 100% 强制拦截</li>
-    <li>开源地址：github.com/APUS-AI-Lab/apus-reflex-skydive</li>
+    <li>开源地址：github.com/APUS-AI-Lab/APUS-Reflex-Dive</li>
   `;
   report({ slide: 2 });
 }

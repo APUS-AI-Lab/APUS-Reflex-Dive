@@ -130,7 +130,7 @@ def run_demo_app(scene: str, state_file: Path, delay_change_sec: float = 0.0) ->
                         "• Parallel System One multi-question capacity: up to 64 questions\n"
                         "• Candidate grounding via AX + Apple Vision OCR: <= 255 options\n"
                         "• Safety Brake: 100% block rate on Payment & Password controls\n"
-                        "• QR / Docs: https://github.com/APUS-AI-Lab/apus-reflex-skydive"
+                        "• QR / Docs: https://github.com/APUS-AI-Lab/APUS-Reflex-Dive"
                     )
                 if "slide_badge" in widgets:
                     widgets["slide_badge"].setStringValue_("Q4 KEY METRICS — PAGE 2 / 2")

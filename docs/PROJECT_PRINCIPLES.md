@@ -1,4 +1,4 @@
-# APUS Reflex SkyDive (`apus-reflex-skydive`) Project Principles
+# APUS Reflex Dive (`APUS-Reflex-Dive`) Project Principles
 
 > Core engineering, safety, privacy, open-source governance, and Apple-HIG UI/UX principles for **APUS Reflex SkyDive** (Apache-2.0).
 
