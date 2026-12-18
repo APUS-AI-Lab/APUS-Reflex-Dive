@@ -430,6 +430,53 @@ def build_parser() -> argparse.ArgumentParser:
     p_bridge.add_argument("--port", type=int, default=8787)
     p_bridge.add_argument("--quiet", action="store_true")
 
+    # 7b. World-Model Video Trajectory Prediction Lab (`rdive sim-predict`)
+    p_sim = sub.add_parser(
+        "sim-predict",
+        help="Run causal world-simulator video trajectory prediction (multi-angle + TOP-5 countdown lock)",
+    )
+    p_sim.add_argument(
+        "video", nargs="?", help="Path to MP4/MOV/WebM video (omit to use --preset or --benchmark)"
+    )
+    p_sim.add_argument(
+        "--preset",
+        choices=["overhead_90", "oblique_45", "steep_30", "camera_cut"],
+        default="oblique_45",
+        help="Synthetic multi-angle spin preset when no video file is provided",
+    )
+    p_sim.add_argument("--seed", type=int, default=42, help="Seed for synthetic preset")
+    p_sim.add_argument("--crop", help="Optional normalized crop box x0,y0,x1,y1 (e.g. 0,0,0.52,1)")
+    p_sim.add_argument("--c0", type=float, default=0.42, help="Rolling deceleration prior c0 (rad/s^2)")
+    p_sim.add_argument("--c1", type=float, default=0.015, help="Quadratic air drag prior c1 (1/rad)")
+    p_sim.add_argument("--omega-drop", type=float, default=2.40, help="Critical drop speed (rad/s)")
+    p_sim.add_argument(
+        "--bounce-mean", type=float, default=0.0, help="Mean deflector bounce offset (pockets)"
+    )
+    p_sim.add_argument("--bounce-std", type=float, default=1.25, help="Deflector bounce std dev (pockets)")
+    p_sim.add_argument("--lock-lead", type=float, default=4.0, help="Target countdown lead window (seconds)")
+    p_sim.add_argument("--actual", help="Optional ground-truth landed pocket number for scoring/calibration")
+    p_sim.add_argument(
+        "--use-reflex", action="store_true", help="Enable APUS-Reflex pre-lock gate & settled reader"
+    )
+    p_sim.add_argument(
+        "--benchmark", type=int, default=0, help="Run fixed-baseline 4-angle benchmark (N spins/angle)"
+    )
+    p_sim.add_argument("--json", action="store_true", help="Emit full JSON report")
+
+    p_simlive = sub.add_parser(
+        "sim-live",
+        help="Real-time ScreenCaptureKit + audio watcher for a live YouTube/browser video window",
+    )
+    p_simlive.add_argument(
+        "-w", "--window", required=True, help="Window title/app substring or window ID (e.g. YouTube)"
+    )
+    p_simlive.add_argument("--seconds", type=float, default=30.0, help="Max monitoring duration in seconds")
+    p_simlive.add_argument("--fps", type=int, default=24, help="Capture FPS (10-60)")
+    p_simlive.add_argument("--lock-lead", type=float, default=4.0, help="Countdown lead window in seconds")
+    p_simlive.add_argument("--no-audio", action="store_true", help="Disable live window audio capture")
+    p_simlive.add_argument("--notify", action="store_true", help="Send macOS notification on countdown lock")
+    p_simlive.add_argument("--use-reflex", action="store_true", help="Enable APUS-Reflex pre-lock gate")
+
     # 8. Community YAML Recipes (`rdive recipe list|show|import|run`)
     p_rec = sub.add_parser("recipe", help="List, import, or launch shareable Community YAML recipes")
     rec_sub = p_rec.add_subparsers(dest="recipe_action", required=True)
@@ -663,6 +710,159 @@ def main(argv: list[str] | None = None) -> int:
                 srv.serve_forever()
             finally:
                 srv.server_close()
+            return 0
+
+        if args.command == "sim-predict":
+            from .sim.pipeline import VideoPredictionPipeline, run_multi_angle_benchmark
+            from .sim.roulette import RouletteParams, RouletteSimulator
+            from .sim.synthetic import generate_synthetic_spin
+
+            if args.benchmark > 0:
+                bench = run_multi_angle_benchmark(spins_per_angle=args.benchmark)
+                if args.json:
+                    print(json.dumps(bench, ensure_ascii=False, indent=2))
+                else:
+                    ov = bench["online_fitted_simulator"]
+                    fx = bench["fixed_param_baseline"]
+                    print(
+                        f"[sim-predict benchmark] spins={ov['total_spins']} lock_rate={ov['lock_rate']:.1%} "
+                        f"mean_lead={ov['mean_lead_s']:.2f}s | random Top-5=13.5% | "
+                        f"fixed Top-5={fx['top5_acc']:.1%} | online Top-3={ov['top3_acc']:.1%} "
+                        f"Top-5={ov['top5_acc']:.1%} Sector-3={ov['sector3_acc']:.1%}"
+                    )
+                    for ang, st in bench["per_angle"].items():
+                        print(
+                            f"  - {ang:12s}: lock={st['online_lock_rate']:.0%} lead={st['mean_lead_s']:.2f}s "
+                            f"Top-3={st['online_top3_acc']:.1%} Top-5={st['online_top5_acc']:.1%} "
+                            f"(fixed Top-5={st['fixed_top5_acc']:.1%})"
+                        )
+                return 0
+
+            params = RouletteParams(
+                c0=args.c0,
+                c1=args.c1,
+                omega_drop=args.omega_drop,
+                bounce_mean_pockets=args.bounce_mean,
+                bounce_std_pockets=args.bounce_std,
+                lock_lead_s=args.lock_lead,
+            )
+            pipe = VideoPredictionPipeline(
+                simulator=RouletteSimulator(params),
+                reflex_client=client if args.use_reflex else None,
+                use_reflex=bool(args.use_reflex),
+            )
+            crop_box = None
+            if args.crop:
+                parts_c = [float(x.strip()) for x in args.crop.split(",")]
+                if len(parts_c) != 4:
+                    raise ValueError("--crop expects 4 comma-separated floats: x0,y0,x1,y1")
+                crop_box = (parts_c[0], parts_c[1], parts_c[2], parts_c[3])
+
+            if args.video:
+                report, _ = pipe.run_file(
+                    args.video,
+                    crop_box=crop_box,
+                    actual_outcome_hint=args.actual,
+                )
+            else:
+                decoded, truth = generate_synthetic_spin(
+                    angle_preset=args.preset,
+                    seed=args.seed,
+                    true_params=params,
+                )
+                report, _ = pipe.run_decoded(
+                    decoded,
+                    source_label=f"{args.preset} (seed={args.seed})",
+                    actual_outcome_hint=args.actual or str(truth.actual_pocket),
+                    actual_drop_t_hint=truth.true_drop_t,
+                )
+            if args.json:
+                print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                lp = report.locked_prediction
+                print(
+                    f"[sim-predict] source={report.source_label} frames={report.frame_count} "
+                    f"fps={report.fps} audio={report.has_audio} "
+                    f"elevation={report.geometry.get('estimated_camera_elevation_deg')}deg "
+                    f"cuts={len(report.scene_cuts)} elapsed={report.elapsed_ms:.0f}ms"
+                )
+                if lp is not None:
+                    top5_str = ", ".join(
+                        f"#{i + 1} {o.label} ({o.probability:.1%})" for i, o in enumerate(lp.top5)
+                    )
+                    print(
+                        f"  LOCKED at t={lp.t_lock:.2f}s (lead={lp.lead_seconds:.2f}s before drop) "
+                        f"-> PRIMARY: {lp.primary_outcome.label}"
+                    )
+                    print(f"  TOP-5   : {top5_str}")
+                    print(
+                        f"  SECTORS : 3-pocket={list(lp.sector_top3)} ({lp.sector_top3_prob:.1%}) | "
+                        f"5-pocket={list(lp.sector_top5)} ({lp.sector_top5_prob:.1%})"
+                    )
+                    if report.actual_outcome is not None:
+                        print(
+                            f"  OUTCOME : actual={report.actual_outcome} | "
+                            f"hit_top1={report.hit_top1} hit_top3={report.hit_top3} hit_top5={report.hit_top5}"
+                        )
+                else:
+                    print("  NOT LOCKED (insufficient stable tracking window or gated)")
+            return 0
+
+        if args.command == "sim-live":
+            import time as _time
+
+            from .mac.capture import list_windows
+            from .sim.live_watch import LiveWindowPredictor
+            from .sim.roulette import RouletteParams
+
+            wins = list_windows(include_untitled=False)
+            q = str(args.window).strip()
+            target = (
+                next((w for w in wins if w.window_id == int(q)), None)
+                if q.isdecimal()
+                else next(
+                    (
+                        w
+                        for w in wins
+                        if q.lower() in w.display_label.lower() or q.lower() in w.app_name.lower()
+                    ),
+                    None,
+                )
+            )
+            if target is None:
+                print(f"No open window matched {q!r}. Run `rdive windows` to list targets.", file=sys.stderr)
+                return 1
+            live = LiveWindowPredictor(
+                target,
+                params=RouletteParams(lock_lead_s=args.lock_lead),
+                reflex_client=client if args.use_reflex else None,
+                use_reflex=bool(args.use_reflex),
+                fps=args.fps,
+                capture_audio=not args.no_audio,
+                notify_on_lock=bool(args.notify),
+            )
+            print(f"[sim-live] Watching {target.display_label} at {args.fps}fps (Ctrl+C to stop)...")
+            live.start()
+            t_end = _time.monotonic() + max(2.0, args.seconds)
+            last_phase = ""
+            try:
+                while _time.monotonic() < t_end:
+                    st = live.snapshot()
+                    if st["error"]:
+                        print(f"[sim-live] Error: {st['error']}", file=sys.stderr)
+                        return 1
+                    snap = st["snapshot"]
+                    if snap and (snap["phase"] != last_phase or snap["locked"]):
+                        last_phase = snap["phase"]
+                        top3 = ", ".join(f"{o['label']}({o['probability']:.0%})" for o in snap["top5"][:3])
+                        print(
+                            f"[sim-live] spin={st['spin_count']} frames={st['frames_processed']} "
+                            f"phase={snap['phase']} v={snap['ball_rev_s']:.2f}rev/s "
+                            f"rem={snap['estimated_drop_in_s']}s top3=[{top3}]"
+                        )
+                    _time.sleep(0.5)
+            finally:
+                live.stop()
             return 0
     except KeyboardInterrupt:
         print("\nStopped.")

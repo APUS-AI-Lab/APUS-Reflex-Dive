@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>APUS Reflex Dive — World-Model Video Prediction Lab</title>
+  <style>
+    :root {
+      --bg: #07111a;
+      --panel: #0d1b28;
+      --panel2: #122436;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --emerald: #22c55e;
+      --coral: #f97316;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: radial-gradient(circle at top right, #0f2940 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(7, 17, 26, 0.85);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+    .pill {
+      font-size: 11px; padding: 3px 9px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14); color: var(--cyan);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      padding: 12px 22px; border-bottom: 1px solid var(--border);
+      background: rgba(13, 27, 40, 0.72);
+    }
+    button, select, input[type="file"] {
+      font: inherit; color: var(--text); background: var(--panel2);
+      border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px;
+      font-size: 13px; cursor: pointer;
+    }
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #0ea5e9); border-color: #38bdf8; font-weight: 600;
+    }
+    button.accent {
+      background: linear-gradient(135deg, #ea580c, #f97316); border-color: #fb923c; font-weight: 600;
+    }
+    button:disabled { opacity: 0.5; cursor: wait; }
+    .grid {
+      display: grid; grid-template-columns: 1.08fr 1fr; gap: 16px;
+      padding: 16px 22px; max-width: 1480px; margin: 0 auto;
+    }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px 16px;
+    }
+    .card h2 {
+      margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--muted);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .stage-wrap {
+      position: relative; width: 100%; aspect-ratio: 4 / 3;
+      background: #040a10; border-radius: 10px; overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .stage-wrap video, .stage-wrap canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    }
+    #overlayCanvas { cursor: crosshair; }
+    .scrubber {
+      display: flex; align-items: center; gap: 10px; margin-top: 10px;
+    }
+    .scrubber input[type="range"] { flex: 1; accent-color: var(--cyan); }
+    .lock-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 14px; border-radius: 12px; margin-bottom: 12px;
+      background: rgba(15, 23, 42, 0.8); border: 1px solid var(--border);
+    }
+    .lock-banner.locked {
+      background: linear-gradient(135deg, rgba(220, 38, 38, 0.22), rgba(249, 115, 22, 0.16));
+      border-color: rgba(249, 115, 22, 0.65);
+    }
+    .lock-banner.hit {
+      background: linear-gradient(135deg, rgba(22, 163, 74, 0.28), rgba(14, 165, 233, 0.15));
+      border-color: rgba(34, 197, 94, 0.7);
+    }
+    .big-num {
+      min-width: 58px; height: 58px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px; font-weight: 800; background: #1e293b; border: 2px solid var(--border);
+    }
+    .big-num.red { background: #b91c1c; border-color: #f87171; }
+    .big-num.black { background: #111827; border-color: #94a3b8; }
+    .big-num.green { background: #15803d; border-color: #4ade80; }
+    .top5-list { display: flex; flex-direction: column; gap: 7px; margin: 10px 0 12px; }
+    .top5-row {
+      display: grid; grid-template-columns: 32px 76px 1fr 58px; gap: 8px; align-items: center;
+      font-size: 13px;
+    }
+    .bar-bg { height: 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--cyan), var(--coral)); }
+    .badge-col {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 12px;
+    }
+    .badge-col.red { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+    .badge-col.black { background: rgba(148, 163, 184, 0.2); color: #e2e8f0; }
+    .badge-col.green { background: rgba(34, 197, 94, 0.25); color: #86efac; }
+    .metrics {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px;
+    }
+    .metric {
+      background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
+    }
+    .metric .k { font-size: 11px; color: var(--muted); }
+    .metric .v { font-size: 15px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .sliders {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 16px; margin-top: 10px;
+    }
+    .slider-item label {
+      display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px;
+    }
+    .slider-item input[type="range"] { width: 100%; accent-color: var(--coral); }
+    .twin-wrap {
+      display: flex; justify-content: center; align-items: center;
+      background: radial-gradient(circle, #0e2436 0%, #061019 72%);
+      border-radius: 10px; border: 1px solid var(--border); padding: 8px;
+    }
+    table.bench {
+      width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px;
+    }
+    table.bench th, table.bench td {
+      padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right;
+    }
+    table.bench th:first-child, table.bench td:first-child { text-align: left; }
+    .muted { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>⚡ APUS Reflex Dive</span>
+      <span class="pill">World-Model Video Trajectory Predictor · Multi-Angle + TOP-5</span>
+    </div>
+    <div class="muted" id="statusLine">就绪 · 严格因果模式（绝不偷看锁定后帧）</div>
+  </header>
+
+  <div class="toolbar">
+    <select id="presetSelect" title="选择多角度合成测试视频">
+      <option value="overhead_90">多角度演示：俯拍 90° (Overhead)</option>
+      <option value="oblique_45" selected>多角度演示：斜拍 45° + 高度视差 (Oblique)</option>
+      <option value="steep_30">多角度演示：低角 30° 侧拍 + 视差 (Steep)</option>
+      <option value="camera_cut">多角度演示：中途切机位 35°→80° (Camera Cut)</option>
+    </select>
+    <input id="seedInput" type="number" value="42" min="1" max="99999" style="width:82px" title="随机种子" />
+    <label class="muted" style="display:flex;align-items:center;gap:6px">
+      上传视频(MP4/MOV):
+      <input id="fileInput" type="file" accept="video/mp4,video/quicktime,video/webm" />
+    </label>
+    <select id="cropSelect" title="画面裁切区域">
+      <option value="full">画面区域：整帧</option>
+      <option value="left_half">画面区域：左半屏（适配左右分屏演示视频）</option>
+    </select>
+    <label class="muted" style="display:flex;align-items:center;gap:5px">
+      <input id="useReflex" type="checkbox" />
+      启用 APUS-Reflex 门控与停球读数
+    </label>
+    <button class="primary" id="runBtn">运行因果模拟与预测</button>
+    <button class="accent" id="benchBtn">运行 4 角度固定基线评测</button>
+    <button id="calibBtn" title="在左侧视频上点 4 个外轨参考点手动覆写椭圆">手动 4 点标定 (0/4)</button>
+  </div>
+  <div class="toolbar" style="background:rgba(15,35,54,0.85)">
+    <span class="pill" style="background:rgba(239,68,68,0.18);color:#fca5a5;border-color:rgba(239,68,68,0.45)">🔴 YouTube / 浏览器窗口实时预测</span>
+    <select id="windowSelect" style="min-width:260px">
+      <option value="">正在读取已打开的 macOS 窗口...</option>
+    </select>
+    <button id="refreshWinBtn">刷新窗口</button>
+    <button class="accent" id="liveStartBtn">开始实时监控预测</button>
+    <button id="liveStopBtn" disabled>停止实时监控</button>
+    <span class="muted" id="liveInfo">打开 Chrome/Safari 播放 YouTube 轮盘视频，选择对应窗口即可实时追踪与倒数锁定</span>
+  </div>
+
+  <div class="grid">
+    <!-- Left Column: Video / Tracking Overlay + Parameter Controls -->
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="card">
+        <h2>
+          <span>📹 视频输入与双椭圆视角归一化追踪</span>
+          <span id="geomBadge" class="pill">等待运行</span>
+        </h2>
+        <div class="stage-wrap">
+          <video id="videoEl" muted playsinline style="display:none"></video>
+          <canvas id="frameCanvas" width="480" height="360"></canvas>
+          <canvas id="overlayCanvas" width="480" height="360"></canvas>
+        </div>
+        <div class="scrubber">
+          <button id="playBtn">▶ 播放</button>
+          <input id="timeSlider" type="range" min="0" max="100" value="0" />
+          <span id="timeLabel" class="muted" style="min-width:94px;text-align:right">0.00s / 0.00s</span>
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="k">球速 (rev/s)</div><div class="v" id="mBall">—</div></div>
+          <div class="metric"><div class="k">转盘速 (rev/s)</div><div class="v" id="mRotor">—</div></div>
+          <div class="metric"><div class="k">轨迹残差 RMSE</div><div class="v" id="mRmse">—</div></div>
+          <div class="metric"><div class="k">音频能量 / 冲击</div><div class="v" id="mAudio">—</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>🎛️ 物理模拟器实时调参（修改后点击“运行”即时重算）</span>
+          <span class="muted" id="fitParamsNote">在线拟合中</span>
+        </h2>
+        <div class="sliders">
+          <div class="slider-item">
+            <label><span>滚动阻力 c0 (rad/s²)</span><b id="v_c0">0.42</b></label>
+            <input id="p_c0" type="range" min="0.15" max="1.20" step="0.01" value="0.42" />
+          </div>
+          <div class="slider-item">
+            <label><span>空气阻力 c1 (1/rad)</span><b id="v_c1">0.015</b></label>
+            <input id="p_c1" type="range" min="0.000" max="0.060" step="0.001" value="0.015" />
+          </div>
+          <div class="slider-item">
+            <label><span>跌落阈值 ω_drop (rad/s)</span><b id="v_omega_drop">2.40</b></label>
+            <input id="p_omega_drop" type="range" min="1.20" max="4.20" step="0.05" value="2.40" />
+          </div>
+          <div class="slider-item">
+            <label><span>提前锁定窗口 (s)</span><b id="v_lock_lead_s">4.0</b></label>
+            <input id="p_lock_lead_s" type="range" min="1.5" max="5.5" step="0.1" value="4.0" />
+          </div>
+          <div class="slider-item">
+            <label><span>挡板弹跳偏置 (格)</span><b id="v_bounce_mean_pockets">0.0</b></label>
+            <input id="p_bounce_mean_pockets" type="range" min="-5.0" max="5.0" step="0.1" value="0.0" />
+          </div>
+          <div class="slider-item">
+            <label><span>弹跳方差 σ (格)</span><b id="v_bounce_std_pockets">1.25</b></label>
+            <input id="p_bounce_std_pockets" type="range" min="0.30" max="3.50" step="0.05" value="1.25" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Digital Twin Wheel + TOP-5 Ranked Predictions + Benchmark -->
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="card">
+        <h2>
+          <span>🎯 物理数字孪生 & 倒数锁定预测（TOP-5 置信度排序）</span>
+          <span id="phasePill" class="pill">IDLE</span>
+        </h2>
+
+        <div class="lock-banner" id="lockBanner">
+          <div style="display:flex;align-items:center;gap:12px">
+            <div class="big-num" id="primaryNum">--</div>
+            <div>
+              <div style="font-weight:700;font-size:15px" id="lockTitle">等待视频轨迹拟合...</div>
+              <div class="muted" id="lockSub">选择预设或上传 MP4 点击运行</div>
+            </div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-weight:700;font-size:15px;color:var(--amber)" id="countdownVal">—</div>
+            <div class="muted" id="verdictVal">因果锁定</div>
+          </div>
+        </div>
+
+        <div class="twin-wrap">
+          <canvas id="wheelCanvas" width="340" height="340"></canvas>
+        </div>
+
+        <div class="top5-list" id="top5List"></div>
+
+        <div class="metrics" style="grid-template-columns:repeat(3,1fr)">
+          <div class="metric"><div class="k">相邻 3 格扇区</div><div class="v" id="mSec3">—</div></div>
+          <div class="metric"><div class="k">相邻 5 格扇区</div><div class="v" id="mSec5">—</div></div>
+          <div class="metric"><div class="k">APUS-Reflex 审计</div><div class="v" id="mReflex">离线模式</div></div>
+        </div>
+      </div>
+
+      <div class="card" id="benchCard" style="display:none">
+        <h2><span>📊 4 角度固定基线因果评测结果</span><span class="muted">随机 vs 固定参数 vs 在线调参</span></h2>
+        <div id="benchOut"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const WHEEL = [0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
+    const REDS = new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
+    const token = new URLSearchParams(location.search).get("token") || "";
+
+    let uploadedId = null;
+    let currentReport = null;
+    let currentPreviews = [];
+    let manualPoints = [];
+    let calibMode = false;
+    let playing = false;
+    let playIdx = 0;
+    let playTimer = null;
+
+    const sliderIds = ["c0","c1","omega_drop","lock_lead_s","bounce_mean_pockets","bounce_std_pockets"];
+    for (const id of sliderIds) {
+      const el = document.getElementById("p_" + id);
+      const v = document.getElementById("v_" + id);
+      el.addEventListener("input", () => { v.textContent = el.value; });
+    }
+
+    function authHeaders(extra = {}) {
+      return token ? { ...extra, "X-ReflexDive-Token": token } : extra;
+    }
+
+    function drawWheel(snap, actualNum) {
+      const cv = document.getElementById("wheelCanvas");
+      const ctx = cv.getContext("2d");
+      const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2;
+      ctx.clearRect(0, 0, W, H);
+      const R_out = 152, R_in = 104, R_hub = 54;
+      const top5Set = new Set((snap?.top5 || []).map(x => Number(x.outcome_id)));
+      const sec3Set = new Set((snap?.sector_top3 || []).map(Number));
+      const primary = snap?.top5?.[0] ? Number(snap.top5[0].outcome_id) : null;
+      const rotOff = -(snap?.t || 0) * (snap?.rotor_rev_s || 0.2) * Math.PI * 2;
+      const step = (Math.PI * 2) / WHEEL.length;
+
+      for (let i = 0; i < WHEEL.length; i++) {
+        const num = WHEEL[i];
+        const a0 = rotOff + (i - 0.5) * step - Math.PI / 2;
+        const a1 = rotOff + (i + 0.5) * step - Math.PI / 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R_out, a0, a1);
+        ctx.arc(cx, cy, R_in, a1, a0, true);
+        ctx.closePath();
+        ctx.fillStyle = num === 0 ? "#15803d" : (REDS.has(num) ? "#b91c1c" : "#111827");
+        ctx.fill();
+        if (sec3Set.has(num)) {
+          ctx.fillStyle = "rgba(245, 158, 11, 0.45)";
+          ctx.fill();
+        } else if (top5Set.has(num)) {
+          ctx.fillStyle = "rgba(56, 189, 248, 0.28)";
+          ctx.fill();
+        }
+        ctx.strokeStyle = num === primary ? "#f97316" : "rgba(226, 232, 240, 0.28)";
+        ctx.lineWidth = num === primary ? 2.6 : 1;
+        ctx.stroke();
+
+        const am = (a0 + a1) / 2;
+        ctx.save();
+        ctx.translate(cx + Math.cos(am) * 128, cy + Math.sin(am) * 128);
+        ctx.rotate(am + Math.PI / 2);
+        ctx.fillStyle = (actualNum !== null && num === Number(actualNum)) ? "#4ade80" : "#f8fafc";
+        ctx.font = (num === primary ? "bold 12px" : "10px") + " -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(num), 0, 0);
+        ctx.restore();
+      }
+      // Inner hub
+      ctx.beginPath();
+      ctx.arc(cx, cy, R_hub, 0, Math.PI * 2);
+      ctx.fillStyle = "#1e293b";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(245, 158, 11, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Ball indicator on outer ring
+      const ballAng = (snap?.t || 0) * (snap?.ball_rev_s || 0.7) * Math.PI * 2;
+      const br = (snap?.phase === "settled" || snap?.phase === "dropping") ? 116 : 160;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(ballAng) * br, cy + Math.sin(ballAng) * br, 6, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+    }
+
+    function drawOverlay(snap) {
+      const ov = document.getElementById("overlayCanvas");
+      const ctx = ov.getContext("2d");
+      ctx.clearRect(0, 0, ov.width, ov.height);
+      const geom = currentReport?.geometry;
+      if (!geom) return;
+      const sx = ov.width / Math.max(1, geom.width);
+      const sy = ov.height / Math.max(1, geom.height);
+
+      for (const [el, color] of [[geom.outer_track, "#38bdf8"], [geom.inner_rotor, "#22c55e"]]) {
+        ctx.beginPath();
+        for (let k = 0; k <= 60; k++) {
+          const th = (Math.PI * 2 * k) / 60;
+          const u = Math.cos(th) * el.rx, v = Math.sin(th) * el.ry;
+          const c = Math.cos(el.rot_rad), s = Math.sin(el.rot_rad);
+          const x = (el.cx + u * c - v * s) * sx;
+          const y = (el.cy + u * s + v * c) * sy;
+          if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      if (snap?.ball_xy) {
+        ctx.beginPath();
+        ctx.arc(snap.ball_xy[0] * sx, snap.ball_xy[1] * sy, 8, 0, Math.PI * 2);
+        ctx.strokeStyle = "#f97316";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      if (snap?.rotor_zero_xy) {
+        ctx.beginPath();
+        ctx.arc(snap.rotor_zero_xy[0] * sx, snap.rotor_zero_xy[1] * sy, 6, 0, Math.PI * 2);
+        ctx.strokeStyle = "#4ade80";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+      for (const pt of manualPoints) {
+        ctx.beginPath();
+        ctx.arc(pt[0] * sx, pt[1] * sy, 5, 0, Math.PI * 2);
+        ctx.fillStyle = "#facc15";
+        ctx.fill();
+      }
+    }
+
+    function renderSnapshot(idx) {
+      if (!currentReport || !currentReport.timeline.length) return;
+      const clamped = Math.max(0, Math.min(currentReport.timeline.length - 1, idx));
+      const snap = currentReport.timeline[clamped];
+      playIdx = clamped;
+      document.getElementById("timeSlider").value = String(clamped);
+      document.getElementById("timeLabel").textContent = `${snap.t.toFixed(2)}s / ${currentReport.duration_s.toFixed(2)}s`;
+      document.getElementById("phasePill").textContent = snap.phase.toUpperCase();
+      document.getElementById("mBall").textContent = snap.ball_rev_s.toFixed(2);
+      document.getElementById("mRotor").textContent = snap.rotor_rev_s.toFixed(2);
+      document.getElementById("mRmse").textContent = snap.fit_rmse_rad.toFixed(3) + " rad";
+      document.getElementById("mAudio").textContent = `${(snap.audio_rms * 100).toFixed(0)}% / ${snap.audio_impulse.toFixed(1)}x`;
+      document.getElementById("fitParamsNote").textContent =
+        `在线拟合: c0=${snap.params.fitted_c0.toFixed(3)}, ω_r=${snap.params.fitted_omega_r.toFixed(2)}`;
+
+      // Preview frame sync
+      const vid = document.getElementById("videoEl");
+      if (uploadedId && vid.style.display !== "none") {
+        if (Math.abs(vid.currentTime - snap.t) > 0.08) vid.currentTime = snap.t;
+      } else if (currentPreviews.length) {
+        let nearest = currentPreviews[0];
+        for (const p of currentPreviews) {
+          if (Math.abs(p.t - snap.t) <= Math.abs(nearest.t - snap.t)) nearest = p;
+        }
+        const img = new Image();
+        img.onload = () => {
+          const fc = document.getElementById("frameCanvas");
+          fc.getContext("2d").drawImage(img, 0, 0, fc.width, fc.height);
+        };
+        img.src = nearest.data_url;
+      }
+      drawOverlay(snap);
+      drawWheel(snap, snap.phase === "settled" ? currentReport.actual_outcome : null);
+
+      const banner = document.getElementById("lockBanner");
+      const pNum = document.getElementById("primaryNum");
+      const top1 = snap.top5?.[0];
+      pNum.className = "big-num " + (top1?.color || "");
+      pNum.textContent = top1 ? top1.outcome_id : "--";
+      banner.className = "lock-banner" + (snap.locked ? (snap.phase === "settled" && currentReport.hit_top5 ? " hit" : " locked") : "");
+      document.getElementById("lockTitle").textContent = snap.locked
+        ? `预测已锁定：主选 ${top1.label}`
+        : `实时追踪拟合中 (${snap.progress_pct.toFixed(0)}%)`;
+      document.getElementById("lockSub").textContent = snap.note || "";
+      document.getElementById("countdownVal").textContent =
+        snap.estimated_drop_in_s !== null ? `距落槽 ${snap.estimated_drop_in_s.toFixed(1)}s` : "测速中";
+
+      if (snap.phase === "settled" && currentReport.actual_outcome !== null) {
+        const hitLabel = currentReport.hit_top1 ? "🏆 TOP-1 精确命中!"
+          : (currentReport.hit_top3 ? "✅ TOP-3 命中!"
+          : (currentReport.hit_top5 ? "✅ TOP-5 命中!" : `实测落点 ${currentReport.actual_outcome}`));
+        document.getElementById("verdictVal").textContent = hitLabel;
+      } else {
+        document.getElementById("verdictVal").textContent = snap.locked ? "🔒 严格因果已冻结" : "未锁定";
+      }
+
+      document.getElementById("mSec3").textContent =
+        snap.sector_top3.length ? `${snap.sector_top3.join("·")} (${(snap.sector_top3_prob * 100).toFixed(0)}%)` : "—";
+      document.getElementById("mSec5").textContent =
+        snap.sector_top5.length ? `${snap.sector_top5.join("·")} (${(snap.sector_top5_prob * 100).toFixed(0)}%)` : "—";
+
+      const list = document.getElementById("top5List");
+      list.innerHTML = (snap.top5 || []).map((o, i) => `
+        <div class="top5-row">
+          <span class="muted">#${i + 1}</span>
+          <span class="badge-col ${o.color}">${o.label}</span>
+          <div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, o.probability * 260).toFixed(1)}%"></div></div>
+          <span style="text-align:right;font-variant-numeric:tabular-nums">${(o.probability * 100).toFixed(1)}%</span>
+        </div>
+      `).join("");
+    }
+
+    document.getElementById("fileInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      document.getElementById("statusLine").textContent = `正在上传 ${file.name}...`;
+      const res = await fetch(`/api/sim/upload?filename=${encodeURIComponent(file.name)}${token ? "&token=" + encodeURIComponent(token) : ""}`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": file.type || "application/octet-stream" }),
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("statusLine").textContent = `上传失败: ${data.error || res.status}`;
+        return;
+      }
+      uploadedId = data.upload_id;
+      manualPoints = [];
+      const vid = document.getElementById("videoEl");
+      vid.src = `/api/sim/video?id=${encodeURIComponent(uploadedId)}${token ? "&token=" + encodeURIComponent(token) : ""}`;
+      vid.style.display = "block";
+      document.getElementById("frameCanvas").style.display = "none";
+      document.getElementById("statusLine").textContent = `已加载视频 ${data.filename}，点击“运行因果模拟与预测”开始分析`;
+    });
+
+    document.getElementById("presetSelect").addEventListener("change", () => {
+      uploadedId = null;
+      manualPoints = [];
+      document.getElementById("videoEl").style.display = "none";
+      document.getElementById("frameCanvas").style.display = "block";
+    });
+
+    document.getElementById("calibBtn").addEventListener("click", () => {
+      calibMode = !calibMode;
+      manualPoints = [];
+      document.getElementById("calibBtn").textContent = calibMode ? "点击视频外轨 (0/4)" : "手动 4 点标定 (0/4)";
+    });
+
+    document.getElementById("overlayCanvas").addEventListener("click", (e) => {
+      if (!calibMode || !currentReport) return;
+      const rect = e.target.getBoundingClientRect();
+      const geom = currentReport.geometry;
+      const x = ((e.clientX - rect.left) / rect.width) * geom.width;
+      const y = ((e.clientY - rect.top) / rect.height) * geom.height;
+      manualPoints.push([x, y]);
+      document.getElementById("calibBtn").textContent = `手动 4 点标定 (${manualPoints.length}/4)`;
+      if (manualPoints.length >= 4) calibMode = false;
+      drawOverlay(currentReport.timeline[playIdx]);
+    });
+
+    async function runSimulation() {
+      const btn = document.getElementById("runBtn");
+      btn.disabled = true;
+      document.getElementById("statusLine").textContent = "正在执行视角归一化 + 因果追踪 + 在线调参 + 蒙特卡洛 TOP-5 预测...";
+      try {
+        const params = {};
+        for (const id of sliderIds) params[id] = Number(document.getElementById("p_" + id).value);
+        const body = {
+          preset: uploadedId ? null : document.getElementById("presetSelect").value,
+          seed: Number(document.getElementById("seedInput").value || 42),
+          upload_id: uploadedId,
+          crop: document.getElementById("cropSelect").value,
+          use_reflex: document.getElementById("useReflex").checked,
+          params,
+          manual_outer_points: manualPoints.length >= 4 ? manualPoints : null,
+        };
+        const res = await fetch(`/api/sim/run${token ? "?token=" + encodeURIComponent(token) : ""}`, {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Run failed");
+        currentReport = data.report;
+        currentPreviews = data.previews || [];
+        document.getElementById("timeSlider").max = String(Math.max(0, currentReport.timeline.length - 1));
+        document.getElementById("geomBadge").textContent =
+          `${currentReport.geometry.method} · 仰角 ${currentReport.geometry.estimated_camera_elevation_deg}°`;
+        document.getElementById("mReflex").textContent = currentReport.reflex_calls.length
+          ? `${currentReport.reflex_calls.length} 次调用`
+          : "离线物理模式";
+        const lockIdx = currentReport.locked_prediction
+          ? currentReport.locked_prediction.frame_index
+          : Math.max(0, currentReport.timeline.length - 1);
+        renderSnapshot(lockIdx);
+        document.getElementById("statusLine").textContent =
+          `完成 (${currentReport.elapsed_ms.toFixed(0)} ms) · 帧数 ${currentReport.frame_count} · 切镜 ${currentReport.scene_cuts.length} 次`;
+      } catch (err) {
+        document.getElementById("statusLine").textContent = `运行出错: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    document.getElementById("runBtn").addEventListener("click", runSimulation);
+    document.getElementById("timeSlider").addEventListener("input", (e) => renderSnapshot(Number(e.target.value)));
+    document.getElementById("playBtn").addEventListener("click", () => {
+      playing = !playing;
+      document.getElementById("playBtn").textContent = playing ? "⏸ 暂停" : "▶ 播放";
+      if (playing) {
+        if (currentReport && playIdx >= currentReport.timeline.length - 1) playIdx = 0;
+        playTimer = setInterval(() => {
+          if (!currentReport) return;
+          if (playIdx + 1 >= currentReport.timeline.length) {
+            playing = false;
+            clearInterval(playTimer);
+            document.getElementById("playBtn").textContent = "▶ 播放";
+            return;
+          }
+          renderSnapshot(playIdx + 1);
+        }, 55);
+      } else {
+        clearInterval(playTimer);
+      }
+    });
+
+    document.getElementById("benchBtn").addEventListener("click", async () => {
+      const btn = document.getElementById("benchBtn");
+      btn.disabled = true;
+      document.getElementById("statusLine").textContent = "正在运行 4 角度固定基线因果评测（约 2–4 秒）...";
+      try {
+        const res = await fetch(`/api/sim/benchmark${token ? "?token=" + encodeURIComponent(token) : ""}`, {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ spins_per_angle: 6 }),
+        });
+        const b = await res.json();
+        document.getElementById("benchCard").style.display = "block";
+        const rows = Object.entries(b.per_angle).map(([ang, s]) => `
+          <tr>
+            <td><b>${ang}</b></td>
+            <td>${(s.online_lock_rate * 100).toFixed(0)}%</td>
+            <td>${s.mean_lead_s.toFixed(1)}s</td>
+            <td>${(s.fixed_top5_acc * 100).toFixed(1)}%</td>
+            <td style="color:#4ade80;font-weight:700">${(s.online_top5_acc * 100).toFixed(1)}%</td>
+            <td>${(s.online_sector3_acc * 100).toFixed(1)}%</td>
+          </tr>
+        `).join("");
+        document.getElementById("benchOut").innerHTML = `
+          <div class="muted">
+            随机基线: Top-3 <b>8.1%</b> / Top-5 <b>13.5%</b> ·
+            固定参数基线 Top-5: <b>${(b.fixed_param_baseline.top5_acc * 100).toFixed(1)}%</b> ·
+            在线调参总计 Top-5: <b style="color:#4ade80">${(b.online_fitted_simulator.top5_acc * 100).toFixed(1)}%</b>
+            （平均提前锁定 <b>${b.online_fitted_simulator.mean_lead_s.toFixed(2)}s</b>）
+          </div>
+          <table class="bench">
+            <thead><tr><th>相机角度</th><th>锁定率</th><th>提前量</th><th>固定参数 Top-5</th><th>在线调参 Top-5</th><th>相邻 3 格</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>`;
+        document.getElementById("statusLine").textContent = "4 角度基线评测完成";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Live YouTube / Browser Window ScreenCaptureKit prediction controls
+    let livePollTimer = null;
+
+    async function refreshWindows() {
+      try {
+        const res = await fetch(`/api/windows${token ? "?token=" + encodeURIComponent(token) : ""}`, {
+          headers: authHeaders(),
+        });
+        const data = await res.json();
+        const sel = document.getElementById("windowSelect");
+        const wins = data.windows || [];
+        if (!wins.length) {
+          sel.innerHTML = `<option value="">未检测到可捕获窗口（请先打开 YouTube 浏览器并开启录屏权限）</option>`;
+          return;
+        }
+        sel.innerHTML = wins.map(w => `<option value="${w.window_id}">${w.label} (${w.width}×${w.height})</option>`).join("");
+      } catch (_e) {}
+    }
+    document.getElementById("refreshWinBtn").addEventListener("click", refreshWindows);
+
+    async function pollLiveStatus() {
+      try {
+        const res = await fetch(`/api/sim/live/status${token ? "?token=" + encodeURIComponent(token) : ""}`, {
+          headers: authHeaders(),
+        });
+        const data = await res.json();
+        const live = data.live;
+        if (!live || !data.running) {
+          if (livePollTimer) { clearInterval(livePollTimer); livePollTimer = null; }
+          document.getElementById("liveStartBtn").disabled = false;
+          document.getElementById("liveStopBtn").disabled = true;
+          if (live?.error) document.getElementById("liveInfo").textContent = `实时流已停止: ${live.error}`;
+          return;
+        }
+        document.getElementById("liveInfo").textContent =
+          `实时监控中: ${live.window.label} · 第 ${live.spin_count} 局 · 已处理 ${live.frames_processed} 帧`;
+        if (live.preview) {
+          document.getElementById("videoEl").style.display = "none";
+          document.getElementById("frameCanvas").style.display = "block";
+          const img = new Image();
+          img.onload = () => {
+            const fc = document.getElementById("frameCanvas");
+            fc.getContext("2d").drawImage(img, 0, 0, fc.width, fc.height);
+          };
+          img.src = live.preview;
+        }
+        if (live.geometry) {
+          document.getElementById("geomBadge").textContent =
+            `LIVE ${live.geometry.method} · 仰角 ${live.geometry.estimated_camera_elevation_deg}°`;
+        }
+        if (live.snapshot) {
+          const snap = live.snapshot;
+          document.getElementById("phasePill").textContent = "LIVE " + snap.phase.toUpperCase();
+          document.getElementById("mBall").textContent = snap.ball_rev_s.toFixed(2);
+          document.getElementById("mRotor").textContent = snap.rotor_rev_s.toFixed(2);
+          document.getElementById("mRmse").textContent = snap.fit_rmse_rad.toFixed(3) + " rad";
+          document.getElementById("mAudio").textContent = `${(snap.audio_rms * 100).toFixed(0)}% / ${snap.audio_impulse.toFixed(1)}x`;
+          drawWheel(snap, null);
+          const top1 = snap.top5?.[0];
+          const pNum = document.getElementById("primaryNum");
+          pNum.className = "big-num " + (top1?.color || "");
+          pNum.textContent = top1 ? top1.outcome_id : "--";
+          document.getElementById("lockBanner").className = "lock-banner" + (snap.locked ? " locked" : "");
+          document.getElementById("lockTitle").textContent = snap.locked
+            ? `🔴 LIVE 预测已锁定：主选 ${top1.label}`
+            : `🔴 LIVE 实时拟合中 (${snap.progress_pct.toFixed(0)}%)`;
+          document.getElementById("lockSub").textContent = snap.note || "";
+          document.getElementById("countdownVal").textContent =
+            snap.estimated_drop_in_s !== null ? `距落槽 ${snap.estimated_drop_in_s.toFixed(1)}s` : "测速中";
+          document.getElementById("verdictVal").textContent = snap.locked ? "🔒 实时已锁定" : "实时追踪";
+          document.getElementById("mSec3").textContent =
+            snap.sector_top3.length ? `${snap.sector_top3.join("·")} (${(snap.sector_top3_prob * 100).toFixed(0)}%)` : "—";
+          document.getElementById("mSec5").textContent =
+            snap.sector_top5.length ? `${snap.sector_top5.join("·")} (${(snap.sector_top5_prob * 100).toFixed(0)}%)` : "—";
+          document.getElementById("top5List").innerHTML = (snap.top5 || []).map((o, i) => `
+            <div class="top5-row">
+              <span class="muted">#${i + 1}</span>
+              <span class="badge-col ${o.color}">${o.label}</span>
+              <div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, o.probability * 260).toFixed(1)}%"></div></div>
+              <span style="text-align:right;font-variant-numeric:tabular-nums">${(o.probability * 100).toFixed(1)}%</span>
+            </div>
+          `).join("");
+        }
+      } catch (_e) {}
+    }
+
+    document.getElementById("liveStartBtn").addEventListener("click", async () => {
+      const wid = document.getElementById("windowSelect").value;
+      if (!wid) { alert("请先选择一个正在播放视频的浏览器/YouTube 窗口"); return; }
+      const params = {};
+      for (const id of sliderIds) params[id] = Number(document.getElementById("p_" + id).value);
+      const res = await fetch(`/api/sim/live/start${token ? "?token=" + encodeURIComponent(token) : ""}`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          window: wid,
+          crop: document.getElementById("cropSelect").value,
+          use_reflex: document.getElementById("useReflex").checked,
+          params,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) { document.getElementById("liveInfo").textContent = `启动失败: ${data.error}`; return; }
+      document.getElementById("liveStartBtn").disabled = true;
+      document.getElementById("liveStopBtn").disabled = false;
+      if (livePollTimer) clearInterval(livePollTimer);
+      livePollTimer = setInterval(pollLiveStatus, 200);
+      pollLiveStatus();
+    });
+
+    document.getElementById("liveStopBtn").addEventListener("click", async () => {
+      await fetch(`/api/sim/live/stop${token ? "?token=" + encodeURIComponent(token) : ""}`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: "{}",
+      });
+      if (livePollTimer) { clearInterval(livePollTimer); livePollTimer = null; }
+      document.getElementById("liveStartBtn").disabled = false;
+      document.getElementById("liveStopBtn").disabled = true;
+      document.getElementById("liveInfo").textContent = "实时监控已停止";
+    });
+
+    refreshWindows();
+    // Auto-run default oblique 45° demo on load so user sees immediate live prediction
+    runSimulation();
+  </script>
+</body>
+</html>

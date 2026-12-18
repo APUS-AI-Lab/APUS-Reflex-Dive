@@ -928,6 +928,167 @@ class UIRuntime:
         threading.Thread(target=_worker, daemon=True).start()
         return {"ok": True, "status": "installing"}
 
+    def save_sim_upload(self, filename: str, data: bytes) -> dict[str, Any]:
+        import tempfile
+        from uuid import uuid4
+
+        ext = Path(filename).suffix.lower()
+        if ext not in (".mp4", ".mov", ".m4v", ".webm"):
+            raise ValueError("Unsupported video format (expected .mp4, .mov, .m4v, or .webm)")
+        with self._lock:
+            if not hasattr(self, "_sim_dir"):
+                self._sim_dir = tempfile.TemporaryDirectory(prefix="rdive-sim-uploads-")
+                self._sim_uploads: dict[str, Path] = {}
+            uid = uuid4().hex[:12]
+            dst = Path(self._sim_dir.name) / f"{uid}{ext}"
+            dst.write_bytes(data)
+            self._sim_uploads[uid] = dst
+        return {"ok": True, "upload_id": uid, "filename": Path(filename).name, "bytes": len(data)}
+
+    def get_sim_upload(self, upload_id: str) -> Path | None:
+        with self._lock:
+            uploads = getattr(self, "_sim_uploads", {})
+            return uploads.get(upload_id)
+
+    def run_sim_prediction(self, payload: dict[str, Any]) -> dict[str, Any]:
+        from ..sim.pipeline import VideoPredictionPipeline
+        from ..sim.roulette import RouletteParams, RouletteSimulator
+        from ..sim.synthetic import generate_synthetic_spin
+        from ..sim.view_normalizer import ViewNormalizer
+
+        raw_params = payload.get("params") or {}
+        if not isinstance(raw_params, dict):
+            raise ValueError("params must be an object")
+        params = RouletteParams(
+            c0=float(raw_params.get("c0", 0.42)),
+            c1=float(raw_params.get("c1", 0.015)),
+            omega_drop=float(raw_params.get("omega_drop", 2.40)),
+            drop_flight_s=float(raw_params.get("drop_flight_s", 1.15)),
+            bounce_mean_pockets=float(raw_params.get("bounce_mean_pockets", 0.0)),
+            bounce_std_pockets=float(raw_params.get("bounce_std_pockets", 1.25)),
+            lock_lead_s=float(raw_params.get("lock_lead_s", 4.0)),
+        )
+        manual_pts = None
+        raw_pts = payload.get("manual_outer_points")
+        if isinstance(raw_pts, list) and len(raw_pts) >= 4:
+            manual_pts = [(float(p[0]), float(p[1])) for p in raw_pts[:8]]
+        normalizer = ViewNormalizer(manual_outer_points=manual_pts)
+
+        use_reflex = bool(payload.get("use_reflex", False))
+        client = make_client(load_config()) if use_reflex else None
+        pipe = VideoPredictionPipeline(
+            simulator=RouletteSimulator(params),
+            normalizer=normalizer,
+            reflex_client=client,
+            use_reflex=use_reflex,
+        )
+
+        upload_id = str(payload.get("upload_id") or "").strip()
+        crop_mode = str(payload.get("crop") or "full")
+        crop_box = (0.0, 0.0, 0.52, 1.0) if crop_mode == "left_half" else None
+
+        if upload_id:
+            vpath = self.get_sim_upload(upload_id)
+            if vpath is None or not vpath.is_file():
+                raise ValueError("Uploaded video expired or not found")
+            report, previews = pipe.run_file(
+                vpath,
+                crop_box=crop_box,
+                include_preview_frames=False,
+            )
+            return {"ok": True, "report": report.to_dict(), "previews": previews}
+
+        preset = str(payload.get("preset") or "oblique_45")
+        if preset not in ("overhead_90", "oblique_45", "steep_30", "camera_cut"):
+            raise ValueError(f"Unknown simulation preset: {preset}")
+        seed = int(payload.get("seed", 42))
+        decoded, truth = generate_synthetic_spin(angle_preset=preset, seed=seed, true_params=params)
+        report, previews = pipe.run_decoded(
+            decoded,
+            source_label=f"{preset} (seed={seed})",
+            actual_outcome_hint=str(truth.actual_pocket),
+            actual_drop_t_hint=truth.true_drop_t,
+            include_preview_frames=True,
+            max_preview_frames=48,
+        )
+        return {"ok": True, "report": report.to_dict(), "previews": previews}
+
+    def run_sim_benchmark(self, payload: dict[str, Any]) -> dict[str, Any]:
+        from ..sim.pipeline import run_multi_angle_benchmark
+
+        spins = max(2, min(20, int(payload.get("spins_per_angle", 6))))
+        return run_multi_angle_benchmark(spins_per_angle=spins)
+
+    def start_sim_live(self, payload: dict[str, Any]) -> dict[str, Any]:
+        from ..sim.live_watch import LiveWindowPredictor
+        from ..sim.roulette import RouletteParams
+        from ..sim.view_normalizer import ViewNormalizer
+
+        win_raw = str(payload.get("window") or "").strip()
+        if not win_raw:
+            raise ValueError("Select a browser/YouTube window to monitor live")
+        windows = list_windows(include_untitled=False)
+        target = None
+        if win_raw.isdecimal():
+            wid = int(win_raw)
+            target = next((w for w in windows if w.window_id == wid), None)
+        if target is None:
+            q = win_raw.lower()
+            target = next(
+                (w for w in windows if q in w.display_label.lower() or q in w.app_name.lower()), None
+            )
+        if target is None:
+            raise ValueError(f"Window not found: {win_raw!r}")
+
+        raw_params = payload.get("params") or {}
+        params = RouletteParams(
+            c0=float(raw_params.get("c0", 0.42)),
+            c1=float(raw_params.get("c1", 0.015)),
+            omega_drop=float(raw_params.get("omega_drop", 2.40)),
+            drop_flight_s=float(raw_params.get("drop_flight_s", 1.15)),
+            bounce_mean_pockets=float(raw_params.get("bounce_mean_pockets", 0.0)),
+            bounce_std_pockets=float(raw_params.get("bounce_std_pockets", 1.25)),
+            lock_lead_s=float(raw_params.get("lock_lead_s", 4.0)),
+        )
+        crop_mode = str(payload.get("crop") or "full")
+        crop_box = (0.0, 0.0, 0.52, 1.0) if crop_mode == "left_half" else None
+        use_reflex = bool(payload.get("use_reflex", False))
+        client = make_client(load_config()) if use_reflex else None
+
+        self.stop_sim_live()
+        live = LiveWindowPredictor(
+            target,
+            plugin_id=str(payload.get("plugin_id") or "roulette"),
+            params=params,
+            normalizer=ViewNormalizer(),
+            reflex_client=client,
+            use_reflex=use_reflex,
+            fps=int(payload.get("fps", 24)),
+            capture_audio=bool(payload.get("capture_audio", True)),
+            crop_box=crop_box,
+            notify_on_lock=bool(payload.get("notify_on_lock", True)),
+        )
+        with self._lock:
+            self._sim_live = live
+        live.start()
+        return {"ok": True, "live": live.snapshot()}
+
+    def stop_sim_live(self) -> dict[str, Any]:
+        with self._lock:
+            live = getattr(self, "_sim_live", None)
+            self._sim_live = None
+        if live is not None:
+            live.stop()
+        return {"ok": True, "running": False}
+
+    def sim_live_status(self) -> dict[str, Any]:
+        with self._lock:
+            live = getattr(self, "_sim_live", None)
+        if live is None:
+            return {"ok": True, "running": False, "live": None}
+        snap = live.snapshot()
+        return {"ok": True, "running": snap["running"], "live": snap}
+
 
 def create_ui_server(
     *,
@@ -1042,6 +1203,46 @@ def create_ui_server(
                     return
                 self._send_json(200, {"recipes": runtime.get_recipes()})
                 return
+            if path in ("/sim", "/sim.html"):
+                self._send_static("sim.html")
+                return
+            if path == "/api/sim/plugins":
+                if not self._authorized(qtok):
+                    self._send_json(401, {"error": "Unauthorized"})
+                    return
+                from ..sim.live_watch import list_simulator_plugins
+
+                self._send_json(200, {"plugins": list_simulator_plugins()})
+                return
+            if path == "/api/sim/live/status":
+                if not self._authorized(qtok):
+                    self._send_json(401, {"error": "Unauthorized"})
+                    return
+                self._send_json(200, runtime.sim_live_status())
+                return
+            if path == "/api/sim/video":
+                if not self._authorized(qtok):
+                    self._send_json(401, {"error": "Unauthorized"})
+                    return
+                upload_id = (qs.get("id") or [""])[0]
+                vpath = runtime.get_sim_upload(upload_id)
+                if vpath is None or not vpath.is_file():
+                    self._send_json(404, {"error": "Unknown video upload"})
+                    return
+                raw = vpath.read_bytes()
+                mime = (
+                    "video/mp4"
+                    if vpath.suffix.lower() in (".mp4", ".m4v")
+                    else ("video/quicktime" if vpath.suffix.lower() == ".mov" else "video/webm")
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Accept-Ranges", "none")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             if path in ("/", "/index.html"):
                 self._send_static("index.html")
                 return
@@ -1056,6 +1257,15 @@ def create_ui_server(
                 self._send_json(401, {"error": "Unauthorized"})
                 return
             try:
+                if parts.path == "/api/sim/upload":
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length <= 0 or length > 64 * 1024 * 1024:
+                        self.close_connection = True
+                        raise ValueError("Video upload must be between 1 byte and 64 MiB")
+                    filename = (qs.get("filename") or ["upload.mp4"])[0]
+                    raw_video = self.rfile.read(length)
+                    self._send_json(200, runtime.save_sim_upload(filename, raw_video))
+                    return
                 body = self._read_json()
                 if parts.path == "/api/tasks":
                     self._send_json(202, runtime.tasks.start(body))
@@ -1068,6 +1278,14 @@ def create_ui_server(
                     self._send_json(200, runtime.test_engine(str(body.get("target") or "remote")))
                 elif parts.path == "/api/action":
                     self._send_json(200, runtime.run_action(body))
+                elif parts.path == "/api/sim/run":
+                    self._send_json(200, runtime.run_sim_prediction(body))
+                elif parts.path == "/api/sim/benchmark":
+                    self._send_json(200, runtime.run_sim_benchmark(body))
+                elif parts.path == "/api/sim/live/start":
+                    self._send_json(200, runtime.start_sim_live(body))
+                elif parts.path == "/api/sim/live/stop":
+                    self._send_json(200, runtime.stop_sim_live())
                 else:
                     self._send_json(404, {"error": "Not found"})
             except TaskStopped as exc:
