@@ -280,6 +280,19 @@ def test_swift_launcher_checks_complete_venv_and_supports_clean_restart():
     assert '"Restart APUS Reflex Dive"' in swift
 
 
+def test_swift_launcher_offers_screen_recording_recovery_after_signature_change():
+    swift = (ROOT / "scripts/macos_app_main.swift").read_text()
+    launch = swift.split("func finishLaunchingUI", 1)[1].split("func installTerminationSignalHandler", 1)[0]
+    assert "shouldOfferScreenRecordingSetup" in launch
+    assert "#selector(setUpScreenRecording(_:))" in launch
+    recovery = swift.split("@objc func setUpScreenRecording", 1)[1].split(
+        "func installTerminationSignalHandler", 1
+    )[0]
+    assert recovery.index("alert.runModal()") < recovery.index('"/usr/bin/tccutil"')
+    assert '["reset", "ScreenCapture", bundleID]' in recovery
+    assert recovery.index("reset.waitUntilExit()") < recovery.index("CGRequestScreenCaptureAccess()")
+
+
 def test_installer_source_check_resolves_symlinked_paths():
     installer = (ROOT / "scripts/install.sh").read_text()
     assert 'Path(sys.argv[1]).resolve() / "reflexdive"' in installer
