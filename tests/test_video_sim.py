@@ -265,3 +265,44 @@ def test_live_window_predictor_streams_simulated_youtube_window_and_locks():
     assert final["locked_prediction"] is not None
     assert len(final["history"]) >= 1
     assert final["preview"].startswith("data:image/jpeg;base64,")
+
+
+def test_reflex_client_sends_custom_user_agent_and_supports_loop_and_video_fields(monkeypatch):
+    from reflexdive.client.reflex import ReflexClient
+
+    captured: dict = {}
+
+    class FakeResp:
+        status = 200
+        will_close = False
+
+        def read(self):
+            return b'{"model":"APUS-Reflex-2.1-Think-S","answers":{"ok":{"noul":0.99}}}'
+
+    class FakeConn:
+        def request(self, method, target, body=None, headers=None):
+            captured["method"] = method
+            captured["target"] = target
+            captured["headers"] = dict(headers or {})
+            captured["body"] = body
+
+        def getresponse(self):
+            return FakeResp()
+
+    client = ReflexClient("https://example.invalid", model="APUS-Reflex-2.1-Think-S", api_key="tok")
+    monkeypatch.setattr(client, "_connect", lambda: FakeConn())
+    resp = client.ask(
+        state="test",
+        questions={"ok": {"type": "noul", "instructions": "Ready?"}},
+        videos=["data:video/mp4;base64,AAAA"],
+        passes=2,
+        tau_loop=0.6,
+    )
+    assert resp.prob("ok") == pytest.approx(0.99)
+    assert captured["headers"].get("User-Agent") == "APUS-Reflex-Dive/0.1"
+    import json
+
+    payload = json.loads(captured["body"])
+    assert payload["videos"] == ["data:video/mp4;base64,AAAA"]
+    assert payload["passes"] == 2
+    assert payload["tau_loop"] == pytest.approx(0.6)
