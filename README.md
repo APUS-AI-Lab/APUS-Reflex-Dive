@@ -23,7 +23,7 @@
 
 The native menu preselects the visible document that was in front when you opened it. You can override it. Settings show separate decision and planner URLs, model IDs and API keys. Use the local CLI buttons to choose a planner, then save. An installed binary may still need sign-in. Run `rdive doctor` to inspect the current choice.
 
-Zero Electron bloat (~950 KB signed native Swift + WebKit Popover). Check any background scene like Apple Reminders, switch between **简体中文 / English / 日本語 / 한국어**, follow the built-in 6-step Spotlight Coachmark Tour, and install Offline Whisper Voice on demand.
+Zero Electron bloat (native Swift + WebKit Popover with a self-contained offline Python 3.13 + PyObjC vision runtime bundled inside `.app`). Check any background scene like Apple Reminders, switch between **简体中文 / English / 日本語 / 한국어**, follow the built-in 6-step Spotlight Coachmark Tour, and install Offline Whisper Voice on demand.
 
 <table>
   <tr>
@@ -89,14 +89,16 @@ A dry run proposes the first action and exits without input. It may transmit the
 
 ## Quick Start
 
-### Option 1 — macOS `.dmg` app
-Download `APUS-Reflex-Dive-0.1.0-arm64.dmg` from [GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases):
+### Option 1 — macOS `.dmg` or double-click `.pkg` installer (Self-Contained, Zero Terminal)
+Download `APUS-Reflex-Dive-0.1.0-arm64.dmg` (drag-to-Applications disk image) or `APUS-Reflex-Dive-0.1.0-arm64.pkg` (native double-click macOS Installer) from [GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases):
 
-1. Drag **`APUS Reflex Dive.app`** into **`Applications`** (standard macOS `.dmg` install).
-2. Open **APUS Reflex Dive** directly from **`Applications`** — on first launch, a native Apple setup window automatically initializes the lightweight local Python 3.13 runtime (`uv`) with zero terminal steps. You do not need to run `Install-CLI-and-Runtime.command` unless you specifically want interactive MLX or CLI setup.
-3. Choose a model and grant the permissions your workflow needs in **System Settings → Privacy & Security**. Screen Recording enables capture, Accessibility enables actions, and microphone access is optional.
+1. **Install**:
+   - **`.pkg` (recommended for beginners)**: Double-click `APUS-Reflex-Dive-0.1.0-arm64.pkg` and follow the native macOS Installer wizard to install directly into **`/Applications`**.
+   - **`.dmg`**: Open `APUS-Reflex-Dive-0.1.0-arm64.dmg` and drag **`APUS Reflex Dive.app`** into **`Applications`**.
+2. **Launch immediately (offline-ready)**: Open **APUS Reflex Dive** from **`Applications`**. The app ships with an embedded relocatable Python 3.13 + core vision runtime — no terminal commands, no `uv` setup, and no first-run PyPI download required.
+3. **Configure & grant permissions**: Click the menu bar bolt icon to choose a model and grant the permissions your workflow needs in **System Settings → Privacy & Security** (Screen Recording for capture, Accessibility for actions, Microphone optional), then right-click the menu bar icon → **Restart APUS Reflex Dive**.
 
-Preview builds can be ad-hoc signed (not yet Apple-notarized). Always verify the release origin and SHA-256 checksum first. If macOS Gatekeeper shows *"Apple could not verify..."*, click **Done** (not **Move to Trash**), then approve that single app via **System Settings → Privacy & Security → Security → Open Anyway** — or use a notarized release or build locally from reviewed source (`./scripts/install.sh`). Keep macOS security protections enabled.
+Preview builds can be ad-hoc signed (not yet Apple-notarized). Always verify the release origin and SHA-256 checksum first. If macOS Gatekeeper shows *"Apple could not verify..."*, click **Done** (not **Move to Trash**), then approve that single app via **System Settings → Privacy & Security → Security → Open Anyway** — or use a notarized release (see [macOS Signing & Apple Notarization Release Guide](docs/MACOS_SIGNING_AND_RELEASE_GUIDE.md)) or build locally from reviewed source (`./scripts/install.sh`). Keep macOS security protections enabled.
 
 ### Option 2 — Install the CLI from a checkout
 
@@ -126,7 +128,7 @@ Use macOS 14+, Xcode or Command Line Tools with `swiftc`, and [uv](https://docs.
 ./scripts/check_local_build.sh
 ```
 
-脚本在当前目录建立 `.venv`，按锁文件安装开发依赖，核对代码来源，运行 Ruff 和 pytest，构建 wheel、App 和 DMG，并验证签名、打包内容和 SHA-256。结果位于 `dist/`。该命令使用本地临时签名，不上传公证、不替换系统里已安装的应用。
+脚本在当前目录建立 `.venv`，按锁文件安装开发依赖，核对代码来源，运行 Ruff 和 pytest，构建 wheel、自包含 App、美化 DMG 和双击 `.pkg` 安装器，并验证签名、打包内容和 SHA-256。结果位于 `dist/`。该命令使用本地临时签名，不上传公证、不替换系统里已安装的应用。
 
 To check a GitHub pull request, review its code first. Replace `123` with the PR number. A checkout runs code from that PR, so use a trusted revision.
 

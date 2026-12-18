@@ -511,6 +511,29 @@ def test_menu_cli_install_preserves_user_files_and_unrelated_links(local_cli, li
     assert ctx.local.read_text() == other.read_text() == "original"
 
 
+def test_menu_cli_uses_bundled_app_launcher_wrapper_and_is_idempotent(local_cli, monkeypatch):
+    import shlex
+
+    ctx = local_cli
+    app = ctx.base.parent / "APUS Reflex Dive.app"
+    launcher = app / "Contents/MacOS/APUSReflexDive"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\nexit 0\n")
+    launcher.chmod(0o755)
+    monkeypatch.setenv("REFLEXDIVE_APP_BUNDLE", str(app))
+
+    assert ctx.install() == str(ctx.local)
+    assert ctx.install() == str(ctx.local)
+    assert not ctx.local.is_symlink()
+    assert ctx.local.stat().st_mode & 0o100
+    assert shlex.split(ctx.local.read_text().splitlines()[-1]) == [
+        "exec",
+        str(launcher),
+        "--cli",
+        "$@",
+    ]
+
+
 @pytest.mark.parametrize("slot", ["remote", "planner"])
 @pytest.mark.parametrize("destination", ["https://b.invalid", "http://a.invalid", "https://a.invalid:8443"])
 @pytest.mark.parametrize("reuse", [False, True])

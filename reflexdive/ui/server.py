@@ -791,10 +791,33 @@ class UIRuntime:
 
         return {"ok": False, "error": f"Unknown action: {action!r}"}
 
+    @staticmethod
+    def _bundled_extras_dir() -> Path | None:
+        if os.environ.get("REFLEXDIVE_BUNDLED_RUNTIME") != "1":
+            return None
+        py_tag = f"py{sys.version_info.major}.{sys.version_info.minor}"
+        return Path.home() / ".local" / "share" / "apus-reflex-dive" / "extras" / py_tag
+
+    @staticmethod
+    def _find_uv_binary() -> str | None:
+        import shutil
+
+        return shutil.which("uv") or next(
+            (
+                p
+                for p in (
+                    str(Path.home() / ".local/bin/uv"),
+                    "/opt/homebrew/bin/uv",
+                    "/usr/local/bin/uv",
+                )
+                if Path(p).is_file()
+            ),
+            None,
+        )
+
     def start_voice_install(self) -> dict[str, Any]:
         """Install optional offline Whisper voice dependencies (`onnx-asr` + `sounddevice`) on demand."""
         import importlib.util
-        import shutil
 
         with self._lock:
             if self._voice_install.get("status") == "installing":
@@ -803,19 +826,41 @@ class UIRuntime:
 
         def _worker() -> None:
             try:
-                uv_bin = shutil.which("uv") or next(
-                    (
-                        p
-                        for p in (
-                            str(Path.home() / ".local/bin/uv"),
-                            "/opt/homebrew/bin/uv",
-                            "/usr/local/bin/uv",
-                        )
-                        if Path(p).is_file()
-                    ),
-                    None,
-                )
-                if uv_bin:
+                extras_dir = self._bundled_extras_dir()
+                uv_bin = self._find_uv_binary()
+                if extras_dir is not None:
+                    # Signed .app bundles are read-only; install optional wheels into a user-writable extras dir.
+                    extras_dir.mkdir(parents=True, exist_ok=True)
+                    if uv_bin:
+                        cmd = [
+                            uv_bin,
+                            "pip",
+                            "install",
+                            "--python",
+                            sys.executable,
+                            "--target",
+                            str(extras_dir),
+                            "onnx-asr>=0.10.0",
+                            "sounddevice>=0.5.0",
+                        ]
+                    elif importlib.util.find_spec("pip") is not None:
+                        cmd = [
+                            sys.executable,
+                            "-m",
+                            "pip",
+                            "install",
+                            "--target",
+                            str(extras_dir),
+                            "onnx-asr>=0.10.0",
+                            "sounddevice>=0.5.0",
+                        ]
+                    else:
+                        msg = "Install uv first (brew install uv) to add optional offline voice packages"
+                        with self._lock:
+                            self._voice_install = {"status": "error", "detail": msg}
+                        self._log_event("voice", "red", "离线语音安装失败", msg)
+                        return
+                elif uv_bin:
                     cmd = [
                         uv_bin,
                         "pip",
@@ -839,6 +884,8 @@ class UIRuntime:
                     return
 
                 # Verify importability & warm default quantized Whisper model if not already cached
+                if extras_dir is not None and str(extras_dir) not in sys.path:
+                    sys.path.append(str(extras_dir))
                 importlib.invalidate_caches()
                 cfg = load_config()
                 if find_local_model_dir(cfg.speech_model) is None:
@@ -847,11 +894,18 @@ class UIRuntime:
                             "status": "installing",
                             "detail": f"Downloading {cfg.speech_model}...",
                         }
+                    warm_kwargs: dict[str, Any] = {"capture_output": True, "text": True, "timeout": 240}
+                    if extras_dir is not None:
+                        warm_env = os.environ.copy()
+                        existing_py = warm_env.get("PYTHONPATH", "")
+                        parts = [p for p in existing_py.split(":") if p]
+                        if str(extras_dir) not in parts:
+                            parts.append(str(extras_dir))
+                        warm_env["PYTHONPATH"] = ":".join(parts)
+                        warm_kwargs["env"] = warm_env
                     warm = subprocess.run(
                         [sys.executable, "-c", "import onnx_asr; onnx_asr.load_model('whisper-base')"],
-                        capture_output=True,
-                        text=True,
-                        timeout=240,
+                        **warm_kwargs,
                     )
                     if warm.returncode != 0:
                         # Runtime itself is installed; model can download on first mic press

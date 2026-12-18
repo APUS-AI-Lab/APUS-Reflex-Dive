@@ -120,7 +120,7 @@ def test_unrecognized_flags_do_not_build_or_sign(isolated):
     assert result.returncode != 0 and "Usage" in result.stderr
 
 
-@pytest.mark.parametrize("name", ["install.sh", "build_dmg.sh"])
+@pytest.mark.parametrize("name", ["install.sh", "build_dmg.sh", "build_pkg.sh"])
 def test_system_bash_can_parse_scripts(name):
     subprocess.run(["/bin/bash", "-n", str(ROOT / "scripts" / name)], check=True)
 
@@ -155,7 +155,11 @@ def test_pr_documentation_and_bundle_use_the_maintained_installer():
     swift = (ROOT / "scripts/macos_app_main.swift").read_text()
     builder = (ROOT / "scripts/build_dmg.sh").read_text()
     assert "removeItem(at:" not in swift
-    assert "--from-bundle" in swift and "--from-bundle" in builder
+    assert "--from-bundle" in swift
+    assert "bundle_python_runtime.py" in builder
+    assert "make_dmg_bg.py" in builder
+    assert "build_pkg.sh" in builder
+    assert "Install-CLI-and-Runtime.command" not in builder
     assert swift.count('"-B", "-P", "-m", "reflexdive"') == 2
     assert "xattr -cr" not in (ROOT / "README.md").read_text()
     assert "#local-builds-for-every-pr" in (ROOT / ".github/pull_request_template.md").read_text()
@@ -252,20 +256,26 @@ def test_build_signing_supports_local_certificate_and_preserves_env_identity():
     builder = (ROOT / "scripts/build_dmg.sh").read_text()
     checker = (ROOT / "scripts/check_local_build.sh").read_text()
     assert '"$SIGN_ID" == "Developer ID Application:"*' in builder
-    assert '/usr/bin/codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE"' in builder
-    assert (
-        '/usr/bin/codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" "$APP_BUNDLE"'
-        in builder
-    )
+    assert "sign_macho()" in builder
+    assert "--options runtime --timestamp" in builder
+    assert "macos_python_entitlements.plist" in builder
+    assert "/usr/bin/codesign --force --deep" not in builder
+    assert '/usr/bin/codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"' in builder
     assert (
         "APPLE_SIGN_IDENTITY=\"${APPLE_SIGN_IDENTITY:--}\" APPLE_NOTARY_PROFILE='' ./scripts/build_dmg.sh"
         in checker
     )
+    assert 'PKG="dist/APUS-Reflex-Dive-${VERSION}-$(uname -m).pkg"' in checker
 
 
 def test_swift_launcher_checks_complete_venv_and_supports_clean_restart():
     swift = (ROOT / "scripts/macos_app_main.swift").read_text()
     assert 'appendingPathComponent("rdive")' in swift
+    assert 'appendingPathComponent("bin/python3")' in swift
+    assert 'env["REFLEXDIVE_BUNDLED_RUNTIME"] = "1"' in swift
+    assert 'env["REFLEXDIVE_APP_BUNDLE"] = Bundle.main.bundleURL.path' in swift
+    assert 'env["PYTHONNOUSERSITE"] = "1"' in swift
+    assert 'env.removeValue(forKey: "PYTHONHOME")' in swift
     assert "makeSignalSource(signal: SIGTERM" in swift
     assert '"Restart APUS Reflex Dive"' in swift
 
@@ -277,3 +287,54 @@ def test_installer_source_check_resolves_symlinked_paths():
     assert "APPLE_SIGN_KEYCHAIN" in builder
     assert "Open Anyway" in builder and "仍要打开" in builder
     assert "xattr -cr" not in builder
+
+
+def test_pkg_builder_disables_bundle_relocation_and_verifies_payload():
+    pkg_script = (ROOT / "scripts/build_pkg.sh").read_text()
+    assert 'item["BundleIsRelocatable"] = False' in pkg_script
+    assert 'item["BundleHasStrictIdentifier"] = True' in pkg_script
+    assert 'item["BundleOverwriteAction"] = "upgrade"' in pkg_script
+    assert "APPLE_INSTALLER_SIGN_IDENTITY" in pkg_script
+    assert "/usr/sbin/pkgutil --payload-files" in pkg_script
+
+
+def test_self_contained_runtime_collects_only_core_dependencies():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "bundle_python_runtime", ROOT / "scripts/bundle_python_runtime.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    dists = mod._collect_core_distributions(ROOT / "pyproject.toml")
+    names = {mod._canonical_name(d.metadata["Name"]) for d in dists}
+    assert "pillow" in names
+    if sys.platform == "darwin":
+        assert {
+            "pyobjc-core",
+            "pyobjc-framework-quartz",
+            "pyobjc-framework-screencapturekit",
+            "pyobjc-framework-vision",
+        } <= names
+    for excluded in ("pytest", "ruff", "onnx-asr", "sounddevice", "mlx", "mlx-vlm"):
+        assert excluded not in names
+
+
+def test_dmg_background_generator_creates_retina_png(tmp_path):
+    import importlib.util
+
+    from PIL import Image
+
+    spec = importlib.util.spec_from_file_location("make_dmg_bg", ROOT / "scripts/make_dmg_bg.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    out = tmp_path / "dmg-bg.png"
+    mod.build_background(out)
+    assert out.is_file()
+    with Image.open(out) as img:
+        assert img.format == "PNG"
+        assert img.size == (1200, 760)

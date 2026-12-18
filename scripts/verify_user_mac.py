@@ -148,7 +148,11 @@ def run_l1_cleanroom_dmg(dmg_path: Path, timeout_s: float = 180.0) -> dict[str, 
         src_app = mount_dir / "APUS Reflex Dive.app"
         res["dmg_contains_app"] = src_app.is_dir()
         res["dmg_contains_applications_link"] = (mount_dir / "Applications").is_symlink()
-        res["dmg_contains_command_fallback"] = (mount_dir / "Install-CLI-and-Runtime.command").is_file()
+        res["dmg_contains_background"] = (mount_dir / ".background" / "dmg-bg.png").is_file()
+        res["dmg_contains_bundled_runtime"] = (
+            src_app / "Contents" / "Resources" / "runtime" / "bin" / "python3"
+        ).is_file()
+        res["dmg_omits_command_fallback"] = not (mount_dir / "Install-CLI-and-Runtime.command").exists()
 
         # Copy .app completely outside repo to simulate dragging to /Applications
         dst_app = clean_dir / "Applications" / "APUS Reflex Dive.app"
@@ -168,11 +172,9 @@ def run_l1_cleanroom_dmg(dmg_path: Path, timeout_s: float = 180.0) -> dict[str, 
             (sp.stderr or sp.stdout).strip().splitlines()[0] if (sp.stderr or sp.stdout).strip() else ""
         )
 
-        # Simulate brand-new user HOME with ZERO pre-existing .venv / .reflexdive
+        # Simulate brand-new offline user HOME with ZERO uv / .venv / .reflexdive
         clean_home = clean_dir / "home"
         clean_home.mkdir(parents=True, exist_ok=True)
-        # Share read-only uv download cache if present so test stays fast while still building a brand-new venv
-        uv_cache = Path.home() / "Library" / "Caches" / "uv"
         port = _free_port()
         token = "l1cleanroomverify"
 
@@ -180,17 +182,15 @@ def run_l1_cleanroom_dmg(dmg_path: Path, timeout_s: float = 180.0) -> dict[str, 
             "HOME": str(clean_home),
             "USER": os.environ.get("USER", "user"),
             "LOGNAME": os.environ.get("LOGNAME", "user"),
-            "PATH": f"{Path.home() / '.local/bin'}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             "REFLEXDIVE_SKIP_DEV_VENV": "1",
             "REFLEXDIVE_PORT": str(port),
             "REFLEXDIVE_TOKEN": token,
         }
-        if uv_cache.is_dir():
-            env["UV_CACHE_DIR"] = str(uv_cache)
 
         t0 = time.perf_counter()
         app_bin = dst_app / "Contents" / "MacOS" / "APUSReflexDive"
-        print(f"Launching isolated .app from {dst_app} with empty HOME={clean_home} ...")
+        print(f"Launching isolated offline .app from {dst_app} with empty HOME={clean_home} ...")
         app_proc = subprocess.Popen([str(app_bin)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
         status_url = f"http://127.0.0.1:{port}/api/status?token={token}"
@@ -203,13 +203,10 @@ def run_l1_cleanroom_dmg(dmg_path: Path, timeout_s: float = 180.0) -> dict[str, 
                 ui_status = _http_json(status_url)
                 break
             except Exception:
-                time.sleep(0.5)
+                time.sleep(0.25)
 
         elapsed_s = round(time.perf_counter() - t0, 2)
-        res["cold_bootstrap_seconds"] = elapsed_s
-        res["venv_created"] = (clean_home / ".local/share/apus-reflex-dive/.venv/bin/python").is_file()
-        res["rdive_cli_linked"] = (clean_home / ".local/bin/rdive").exists()
-        res["config_created"] = (clean_home / ".reflexdive/config.toml").is_file()
+        res["cold_start_seconds"] = elapsed_s
         res["ui_status_200"] = ui_status is not None
         if ui_status is not None:
             res["initial_backend_mode"] = ui_status.get("config", {}).get("backend")
@@ -217,12 +214,19 @@ def run_l1_cleanroom_dmg(dmg_path: Path, timeout_s: float = 180.0) -> dict[str, 
             # Also verify static hero banner & HTML served directly by the clean-room .app
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/hero-banner.png", timeout=5) as r:
                 res["hero_banner_http_ok"] = r.status == 200 and len(r.read()) > 10_000
+        # Verify running offline left the signed .app bundle completely unmodified
+        cs_after = subprocess.run(
+            ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(dst_app)],
+            capture_output=True,
+            text=True,
+        )
+        res["codesign_intact_after_run"] = cs_after.returncode == 0
         res["ok"] = bool(
             res["hdiutil_verify_ok"]
+            and res["dmg_contains_bundled_runtime"]
+            and res["dmg_omits_command_fallback"]
             and res["codesign_strict_ok"]
-            and res["venv_created"]
-            and res["rdive_cli_linked"]
-            and res["config_created"]
+            and res["codesign_intact_after_run"]
             and res["ui_status_200"]
             and res.get("hero_banner_http_ok")
         )

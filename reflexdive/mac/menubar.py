@@ -89,28 +89,52 @@ def _show_info(title: str, message: str) -> None:
     alert.runModal()
 
 
+_CLI_WRAPPER_MARKER = "# Managed by APUS Reflex Dive"
+
+
+def _is_managed_cli_wrapper(path: Path) -> bool:
+    if not path.is_file() or path.is_symlink():
+        return False
+    try:
+        return _CLI_WRAPPER_MARKER in path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+
+
 def _install_cli_symlink() -> str:
     """Symlink `rdive` into ~/.local/bin so terminal users can run `rdive` anywhere."""
     local_bin = Path.home() / ".local" / "bin"
     local_bin.mkdir(parents=True, exist_ok=True)
     target = local_bin / "rdive"
+    app_bundle_env = os.environ.get("REFLEXDIVE_APP_BUNDLE", "").strip()
+    bundled_launcher: Path | None = None
+    if app_bundle_env:
+        candidate = Path(app_bundle_env) / "Contents" / "MacOS" / "APUSReflexDive"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            bundled_launcher = candidate
     # The venv interpreter is commonly a symlink to a shared Python. Its
     # neighboring console script belongs to the venv, not the shared runtime.
     python = Path(sys.executable).absolute()
     rdive_bin = python.with_name("rdive")
-    if target == rdive_bin and target.is_file():
+    if bundled_launcher is None and target == rdive_bin and target.is_file():
         return str(target)
     if target.is_symlink():
         if target.readlink().name != "rdive":
             raise FileExistsError(f"Refusing to replace an unrelated link at {target}")
-    elif target.exists():
+    elif target.exists() and not _is_managed_cli_wrapper(target):
         raise FileExistsError(f"Refusing to replace an existing file at {target}")
 
     # Stage both variants privately. Writing through a stale symlink could
     # otherwise overwrite a different environment's executable.
     with tempfile.TemporaryDirectory(dir=local_bin, prefix=".rdive-") as directory:
         pending = Path(directory) / "rdive"
-        if rdive_bin.is_file():
+        if bundled_launcher is not None:
+            wrapper = (
+                f'#!/bin/sh\n{_CLI_WRAPPER_MARKER}\nexec {shlex.quote(str(bundled_launcher))} --cli "$@"\n'
+            )
+            pending.write_text(wrapper, encoding="utf-8")
+            pending.chmod(0o755)
+        elif rdive_bin.is_file():
             pending.symlink_to(rdive_bin)
         else:
             wrapper = f'#!/bin/sh\nexec {shlex.quote(str(python))} -m reflexdive "$@"\n'

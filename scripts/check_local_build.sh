@@ -44,9 +44,15 @@ uv build --wheel --python "$PYTHON"
 VERSION="$("$PYTHON" -I -c 'from importlib.metadata import version; print(version("apus-reflex-dive"))')"
 WHEEL="dist/apus_reflex_dive-${VERSION}-py3-none-any.whl"
 DMG="dist/APUS-Reflex-Dive-${VERSION}-$(uname -m).dmg"
+PKG="dist/APUS-Reflex-Dive-${VERSION}-$(uname -m).pkg"
 "$PYTHON" -m zipfile -t "$WHEEL"
 # Never submit a local PR test build for notarization. Preserve an explicit local signing identity if set.
 APPLE_SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:--}" APPLE_NOTARY_PROFILE='' ./scripts/build_dmg.sh
+PKG_PAYLOAD="$(/usr/sbin/pkgutil --payload-files "$PKG")"
+if [[ "$PKG_PAYLOAD" != *'./Applications/APUS Reflex Dive.app/Contents/MacOS/APUSReflexDive'* ]]; then
+  echo "PKG verification failed: $PKG" >&2
+  exit 1
+fi
 "$PYTHON" -I - "$WHEEL" <<'PY'
 from pathlib import Path
 import sys
@@ -62,4 +68,4 @@ with zipfile.ZipFile(sys.argv[1]) as wheel:
             raise SystemExit(f"Packaged file differs from checkout: {f}")
 print("Verified Python and UI files in wheel and app")
 PY
-shasum -a 256 "$WHEEL" "$DMG"
+shasum -a 256 "$WHEEL" "$DMG" "$PKG"

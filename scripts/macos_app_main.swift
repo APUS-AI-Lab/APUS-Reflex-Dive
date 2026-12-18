@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     func startBackend(using python: String) {
-        let env = bundledPythonEnvironment(source: resDirPath)
+        let env = bundledPythonEnvironment(source: resDirPath, pythonPath: python)
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: python)
         proc.arguments = [
@@ -156,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
                 case .failure(let err):
                     let alert = NSAlert()
                     alert.messageText = "APUS Reflex Dive 初始化未完成"
-                    alert.informativeText = "\(err.localizedDescription)\n\n你也可以检查网络后重开应用，或在 DMG 中双击 Install-CLI-and-Runtime.command 手动完成安装。"
+                    alert.informativeText = "\(err.localizedDescription)\n\n你也可以检查网络后重开应用，或重新下载完整版 APUS Reflex Dive 安装包。"
                     alert.alertStyle = .warning
                     alert.addButton(withTitle: "退出")
                     alert.runModal()
@@ -396,12 +396,34 @@ func commandSearchPath(environment: [String: String], home: URL) -> String {
 }
 
 // Child recipes must also leave the signed application read-only.
-func bundledPythonEnvironment(source: String) -> [String: String] {
+func bundledPythonEnvironment(source: String, pythonPath: String? = nil) -> [String: String] {
     var env = ProcessInfo.processInfo.environment
+    let home = effectiveHomeDir()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONSAFEPATH"] = "1"
-    env["PATH"] = commandSearchPath(environment: env, home: effectiveHomeDir())
-    env["PYTHONPATH"] = source + ((env["PYTHONPATH"].map { ":\($0)" }) ?? "")
+    env["PATH"] = commandSearchPath(environment: env, home: home)
+    env["REFLEXDIVE_APP_BUNDLE"] = Bundle.main.bundleURL.path
+
+    var pyPaths = [source]
+    if let py = pythonPath,
+       let runtimeRoot = bundledRuntimeRoot(),
+       isBundledPython(py, runtimeRoot: runtimeRoot) {
+        env["REFLEXDIVE_BUNDLED_RUNTIME"] = "1"
+        env["PYTHONNOUSERSITE"] = "1"
+        env.removeValue(forKey: "PYTHONHOME")
+        env.removeValue(forKey: "VIRTUAL_ENV")
+        let extrasTag = bundledPythonVersionTag(runtimeRoot: runtimeRoot)
+        let extrasDir = home
+            .appendingPathComponent(".local/share/apus-reflex-dive/extras")
+            .appendingPathComponent(extrasTag).path
+        pyPaths.append(extrasDir)
+    } else {
+        env.removeValue(forKey: "REFLEXDIVE_BUNDLED_RUNTIME")
+    }
+    if let existing = env["PYTHONPATH"], !existing.isEmpty {
+        pyPaths.append(existing)
+    }
+    env["PYTHONPATH"] = pyPaths.joined(separator: ":")
     return env
 }
 
@@ -410,6 +432,29 @@ func effectiveHomeDir() -> URL {
         return URL(fileURLWithPath: envHome)
     }
     return FileManager.default.homeDirectoryForCurrentUser
+}
+
+func bundledRuntimeRoot() -> URL? {
+    guard let resources = Bundle.main.resourceURL else { return nil }
+    let runtime = resources.appendingPathComponent("runtime")
+    let py = runtime.appendingPathComponent("bin/python3").path
+    return FileManager.default.isExecutableFile(atPath: py) ? runtime : nil
+}
+
+func bundledPythonVersionTag(runtimeRoot: URL) -> String {
+    let libDir = runtimeRoot.appendingPathComponent("lib")
+    if let entries = try? FileManager.default.contentsOfDirectory(atPath: libDir.path) {
+        for entry in entries.sorted().reversed() where entry.hasPrefix("python3.") {
+            return "py" + entry.dropFirst("python".count)
+        }
+    }
+    return "py3.13"
+}
+
+func isBundledPython(_ pythonPath: String, runtimeRoot: URL?) -> Bool {
+    guard let runtimeRoot = runtimeRoot else { return false }
+    let expected = runtimeRoot.appendingPathComponent("bin/python3").standardizedFileURL.path
+    return URL(fileURLWithPath: pythonPath).standardizedFileURL.path == expected
 }
 
 func resolvePython(resDir: URL) -> String? {
@@ -422,6 +467,9 @@ func resolvePython(resDir: URL) -> String? {
 
     if let explicit = env["REFLEXDIVE_PYTHON"], !explicit.isEmpty, fm.isExecutableFile(atPath: explicit) {
         return explicit
+    }
+    if let runtimeRoot = bundledRuntimeRoot() {
+        return runtimeRoot.appendingPathComponent("bin/python3").path
     }
     var candidates: [String] = [
         resDir.appendingPathComponent(".venv/bin/python").path,
@@ -523,7 +571,7 @@ if args.first == "--cli" {
         fputs("APUS Reflex Dive runtime not installed yet. Launch APUS Reflex Dive.app once to auto-initialize.\n", stderr)
         exit(1)
     }
-    let env = bundledPythonEnvironment(source: resDir.path)
+    let env = bundledPythonEnvironment(source: resDir.path, pythonPath: py)
     let child = Process()
     child.executableURL = URL(fileURLWithPath: py)
     // Keep the signed resources immutable and a stale working directory off sys.path.

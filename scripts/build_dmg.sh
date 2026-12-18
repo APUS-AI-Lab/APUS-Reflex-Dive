@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Build native macOS `APUS Reflex Dive.app` (Menu Bar App) and `APUS-Reflex-Dive-<ver>-<arch>.dmg`
+# Build self-contained macOS `APUS Reflex Dive.app`, beautified `.dmg`, and double-click `.pkg`
 #
 # Usage:
-#   ./scripts/build_dmg.sh              # Build .app + drag-to-Applications .dmg
+#   ./scripts/build_dmg.sh              # Build self-contained .app + beautified .dmg + .pkg
 #   ./scripts/build_dmg.sh --app-only   # Build only dist/APUS Reflex Dive.app
+#   ./scripts/build_dmg.sh --dmg-only   # Build dist/APUS Reflex Dive.app + .dmg (skip .pkg)
 set -euo pipefail
 
 APP_ONLY=0
+DMG_ONLY=0
 if [[ $# -eq 1 && "$1" == "--app-only" ]]; then
   APP_ONLY=1
+elif [[ $# -eq 1 && "$1" == "--dmg-only" ]]; then
+  DMG_ONLY=1
 elif [[ $# -ne 0 ]]; then
-  echo "Usage: $0 [--app-only]" >&2
+  echo "Usage: $0 [--app-only|--dmg-only]" >&2
   exit 2
 fi
 
@@ -34,21 +38,32 @@ if [[ "$APP_ONLY" -eq 0 && -n "${APPLE_NOTARY_PROFILE:-}" && "${APPLE_SIGN_IDENT
   echo "Notarization requires APPLE_SIGN_IDENTITY." >&2
   exit 1
 fi
+if [[ "$APP_ONLY" -eq 0 && "$DMG_ONLY" -eq 0 && -n "${APPLE_NOTARY_PROFILE:-}" && -z "${APPLE_INSTALLER_SIGN_IDENTITY:-}" ]]; then
+  echo "Notarizing the .pkg requires APPLE_INSTALLER_SIGN_IDENTITY (or pass --dmg-only)." >&2
+  exit 1
+fi
 
 # Prepare everything privately. A failed compile must not erase an earlier build.
 mkdir -p "$DIST_DIR"
 BUILD_DIR="$(mktemp -d "$DIST_DIR/.rdive-build.XXXXXX")"
-trap 'rm -rf "$BUILD_DIR"' EXIT
+DMG_MOUNT=""
+cleanup() {
+  if [[ -n "$DMG_MOUNT" && -d "$DMG_MOUNT" ]]; then
+    /usr/bin/hdiutil detach "$DMG_MOUNT" -force >/dev/null 2>&1 || true
+  fi
+  rm -rf "$BUILD_DIR"
+}
+trap cleanup EXIT
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 DMG_PATH="$BUILD_DIR/$DMG_NAME"
 
-echo "==> Building ${APP_NAME}.app (v${VERSION}, ${ARCH})..."
+echo "==> Building self-contained ${APP_NAME}.app (v${VERSION}, ${ARCH})..."
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources/app"
 
 # 1. Generate native AppIcon.icns
 "$PYTHON" -I "$ROOT/scripts/make_icon.py" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
-# 2. Bundle Python source, community YAML recipes, & installer into Contents/Resources/app
+# 2. Bundle Python source, community YAML recipes, & scripts into Contents/Resources/app
 cp -R "$ROOT/reflexdive" "$APP_BUNDLE/Contents/Resources/app/reflexdive"
 if [[ -d "$ROOT/recipes" ]]; then
   cp -R "$ROOT/recipes" "$APP_BUNDLE/Contents/Resources/app/recipes"
@@ -60,6 +75,11 @@ cp "$ROOT/scripts/install.sh" "$APP_BUNDLE/Contents/Resources/app/scripts/instal
 cp "$ROOT/scripts/tunnel.sh" "$APP_BUNDLE/Contents/Resources/app/scripts/tunnel.sh"
 # Strip __pycache__ from bundle
 find "$APP_BUNDLE/Contents/Resources/app" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
+
+# 2b. Bundle standalone relocatable CPython 3.13 + core runtime dependencies into Contents/Resources/runtime
+"$PYTHON" -I "$ROOT/scripts/bundle_python_runtime.py" \
+  "$ROOT/pyproject.toml" \
+  "$APP_BUNDLE/Contents/Resources/runtime"
 
 # 3. Compile native Swift Mach-O Popover + WebKit Menu Bar shell (clean macOS TCC identity!)
 /usr/bin/swiftc -O \
@@ -117,41 +137,79 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# 5. Sign the app bundle:
+# 5. Inside-out Mach-O code signing (compatible with Apple notarization & Hardened Runtime):
 # - APPLE_SIGN_IDENTITY="-" (default): ad-hoc signature (CDHash changes each build)
-# - Developer ID Application / notarization: Hardened Runtime + secure timestamp
+# - Developer ID Application / notarization: Hardened Runtime + secure timestamp + python entitlements
 # - Local / Apple Development certificate: stable TCC identity across local rebuilds without requiring timestamp server
 SIGN_ID="${APPLE_SIGN_IDENTITY:--}"
 USE_NOTARY_SIGNING=0
 if [[ -n "${APPLE_NOTARY_PROFILE:-}" || "$SIGN_ID" == "Developer ID Application:"* ]]; then
   USE_NOTARY_SIGNING=1
 fi
+PY_ENTITLEMENTS="$ROOT/scripts/macos_python_entitlements.plist"
+
+sign_macho() {
+  local target="$1"
+  local entitlements="${2:-}"
+  set -- /usr/bin/codesign --force
+  if [[ "$SIGN_ID" == "-" ]]; then
+    set -- "$@" --sign -
+  elif [[ "$USE_NOTARY_SIGNING" -eq 1 ]]; then
+    set -- "$@" --options runtime --timestamp
+    if [[ -n "$entitlements" ]]; then
+      set -- "$@" --entitlements "$entitlements"
+    fi
+    if [[ -n "${APPLE_SIGN_KEYCHAIN:-}" ]]; then
+      set -- "$@" --keychain "$APPLE_SIGN_KEYCHAIN"
+    fi
+    set -- "$@" --sign "$SIGN_ID"
+  else
+    if [[ -n "${APPLE_SIGN_KEYCHAIN:-}" ]]; then
+      set -- "$@" --keychain "$APPLE_SIGN_KEYCHAIN"
+    fi
+    set -- "$@" --sign "$SIGN_ID"
+  fi
+  set -- "$@" "$target"
+  "$@"
+}
+
+# Sign nested shared libraries (.dylib / .so) first, then bundled python3, then Swift launcher, then outer .app
+while IFS= read -r -d '' nested_bin; do
+  sign_macho "$nested_bin"
+done < <(find "$APP_BUNDLE/Contents/Resources/runtime" -type f \( -name '*.dylib' -o -name '*.so' \) -print0)
+
+sign_macho "$APP_BUNDLE/Contents/Resources/runtime/bin/python3" "$PY_ENTITLEMENTS"
+sign_macho "$APP_BUNDLE/Contents/MacOS/APUSReflexDive"
+sign_macho "$APP_BUNDLE"
+
 if [[ "$SIGN_ID" == "-" ]]; then
-  /usr/bin/codesign --force --deep --sign - "$APP_BUNDLE"
-  echo "==> Using an ad-hoc signature for local testing."
+  echo "==> Signed inside-out with an ad-hoc signature for local testing."
   echo "    Note: ad-hoc rebuilds change CDHash; if Screen Recording stays denied after replacing an app, run:"
   echo "          tccutil reset ScreenCapture ai.apus.reflexdive"
 elif [[ "$USE_NOTARY_SIGNING" -eq 1 ]]; then
-  if [[ -n "${APPLE_SIGN_KEYCHAIN:-}" ]]; then
-    /usr/bin/codesign --force --deep --options runtime --timestamp --keychain "$APPLE_SIGN_KEYCHAIN" --sign "$SIGN_ID" "$APP_BUNDLE"
-  else
-    /usr/bin/codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" "$APP_BUNDLE"
-  fi
-  echo "==> Signed with Developer ID."
+  echo "==> Signed inside-out with Developer ID + Hardened Runtime."
 else
-  if [[ -n "${APPLE_SIGN_KEYCHAIN:-}" ]]; then
-    /usr/bin/codesign --force --deep --keychain "$APPLE_SIGN_KEYCHAIN" --sign "$SIGN_ID" "$APP_BUNDLE"
-  else
-    /usr/bin/codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE"
-  fi
-  echo "==> Signed with local certificate identity (stable TCC identity across rebuilds)."
+  echo "==> Signed inside-out with local certificate identity (stable TCC identity across rebuilds)."
 fi
-# Exercise the packaged entry point without opening a window, then verify the seal.
-CLI_VERSION="$(cd "$BUILD_DIR" && REFLEXDIVE_PYTHON="$PYTHON" "$APP_BUNDLE/Contents/MacOS/APUSReflexDive" --cli --version)"
+
+# Exercise the self-contained packaged entry point offline (NO REFLEXDIVE_PYTHON, empty HOME, no .venv),
+# then verify the code signature seal remains intact (zero files written inside .app).
+SMOKE_HOME="$BUILD_DIR/smoke-home"
+mkdir -p "$SMOKE_HOME"
+CLI_VERSION="$(
+  cd "$BUILD_DIR" && \
+  env -i HOME="$SMOKE_HOME" PATH="/usr/bin:/bin" REFLEXDIVE_SKIP_DEV_VENV=1 \
+    "$APP_BUNDLE/Contents/MacOS/APUSReflexDive" --cli --version
+)"
 if [[ "$CLI_VERSION" != "rdive $VERSION" ]]; then
   echo "Unexpected bundled CLI version: $CLI_VERSION" >&2
   exit 1
 fi
+env -i HOME="$SMOKE_HOME" PATH="/usr/bin:/bin" \
+  PYTHONDONTWRITEBYTECODE=1 PYTHONSAFEPATH=1 PYTHONNOUSERSITE=1 \
+  PYTHONPATH="$APP_BUNDLE/Contents/Resources/app" \
+  "$APP_BUNDLE/Contents/Resources/runtime/bin/python3" -B -P -c \
+  'import json, sqlite3, ssl, PIL, Quartz, ScreenCaptureKit, Vision, reflexdive; assert reflexdive.__version__'
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
 DEST="$DIST_DIR/$APP_NAME.app"
@@ -172,57 +230,19 @@ if ! mv "$APP_BUNDLE" "$DEST"; then
   exit 1
 fi
 APP_BUNDLE="$DEST"
-echo "==> Verified app ready: $APP_BUNDLE"
+echo "==> Verified self-contained app ready: $APP_BUNDLE"
 
 if [[ "$APP_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
-# 6. Assemble DMG staging folder (App + /Applications symlink + One-Click CLI Installer)
+# 6. Assemble beautified DMG staging folder (App + /Applications symlink + Retina background + bilingual guide)
 STAGE_DIR="$BUILD_DIR/dmg"
-mkdir "$STAGE_DIR"
+mkdir -p "$STAGE_DIR/.background"
 
 cp -R "$APP_BUNDLE" "$STAGE_DIR/${APP_NAME}.app"
 ln -s /Applications "$STAGE_DIR/Applications"
-
-cat > "$STAGE_DIR/Install-CLI-and-Runtime.command" <<'CMD'
-#!/usr/bin/env bash
-set -euo pipefail
-DMG_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_RES="$DMG_DIR/APUS Reflex Dive.app/Contents/Resources/app"
-INSTALLER="$APP_RES/scripts/install.sh"
-
-echo "============================================================"
-echo "  APUS Reflex Dive — 一键安装向导 (One-Click Mac Setup)"
-echo "============================================================"
-echo ""
-echo "请选择安装模式："
-echo "  [1] 普通推荐（快速安装 · 自动接入本机 Claude/Codex/Gemini CLI 或远程端点）"
-echo "  [2] Apple Silicon 全离线模式（额外安装本地 MLX 视觉模型引擎，断网可用）"
-echo "  [3] 立即配置远程 APUS-Reflex 高速端点（输入 URL / API Key）"
-echo ""
-read -r -p "请输入选项 [默认 1]: " choice
-
-case "${choice:-1}" in
-  2)
-    bash "$INSTALLER" --from-bundle --mlx
-    ;;
-  3)
-    read -r -p "远程 APUS-Reflex URL (例如 http://127.0.0.1:8100): " rurl
-    read -rs -p "API Key (如无直接回车): " rkey
-    echo
-    bash "$INSTALLER" --from-bundle --backend remote --remote-url "${rurl:-http://127.0.0.1:8100}" --api-key "${rkey:-}"
-    ;;
-  *)
-    bash "$INSTALLER" --from-bundle
-    ;;
-esac
-
-echo ""
-echo "安装完成！请双击 Applications 中的 APUS Reflex Dive 打开右上角菜单栏，或运行 rdive ui。"
-read -r -p "按回车键关闭窗口..."
-CMD
-chmod +x "$STAGE_DIR/Install-CLI-and-Runtime.command"
+"$PYTHON" -I "$ROOT/scripts/make_dmg_bg.py" "$STAGE_DIR/.background/dmg-bg.png"
 
 cat > "$STAGE_DIR/README-Install.txt" <<EOF
 APUS Reflex Dive v${VERSION} (${ARCH})
@@ -230,9 +250,10 @@ APUS Reflex Dive v${VERSION} (${ARCH})
 
 快速安装说明（简体中文）
 ------------------------
-1. 将「APUS Reflex Dive.app」拖入「Applications（应用程序）」文件夹（macOS .dmg 标准安装方式）。
-2. 直接从「应用程序」打开「APUS Reflex Dive」——首次启动会自动初始化轻量本地 Python 3.13 运行时，
-   无需再手动双击 Install-CLI-and-Runtime.command（仅在需要交互式配置离线 MLX / 终端 CLI 时按需使用）。
+1. 将「APUS Reflex Dive.app」拖入右侧「Applications（应用程序）」文件夹即可完成安装
+   （也可使用同版本 .pkg 双击安装器自动安装到应用程序）。
+2. 直接从「应用程序」打开「APUS Reflex Dive」——应用已内置独立 Python 3.13 与核心视觉感知运行时，
+   首次启动无需联网下载依赖、无需打开终端命令行，开箱即用。
 3. 点击右上角菜单栏闪电图标，在设置中配置模型并开启以下系统权限：
    - 录屏与系统录音（用于后台读取窗口画面）
    - 辅助功能（用于零抢焦点后台点击）
@@ -247,10 +268,11 @@ APUS Reflex Dive v${VERSION} (${ARCH})
 
 Quick Start (English)
 ---------------------
-1. Drag "APUS Reflex Dive.app" into the "Applications" folder.
-2. Open "APUS Reflex Dive" directly from Applications — first launch automatically
-   initializes the lightweight Python 3.13 runtime. You do NOT need to run
-   "Install-CLI-and-Runtime.command" unless you want optional interactive MLX/CLI setup.
+1. Drag "APUS Reflex Dive.app" into the "Applications" folder
+   (or run the companion double-click .pkg installer).
+2. Open "APUS Reflex Dive" directly from Applications — it ships with a self-contained
+   Python 3.13 + core vision runtime, requiring zero terminal commands and zero
+   first-run dependency downloads.
 3. Click the menu bar bolt icon to configure your model and grant permissions in
    System Settings -> Privacy & Security (Screen Recording, Accessibility, optional
    Microphone), then right-click the menu bar icon -> "Restart APUS Reflex Dive".
@@ -262,13 +284,61 @@ If Gatekeeper warns on an ad-hoc preview build ("Apple could not verify..."):
     via ./scripts/install.sh.
 EOF
 
-echo "==> Packaging compressed disk image: $DMG_NAME ..."
+echo "==> Packaging beautified compressed disk image: $DMG_NAME ..."
+DMG_RW="$BUILD_DIR/rw.dmg"
+DMG_MOUNT="$BUILD_DIR/mnt"
 /usr/bin/hdiutil create \
   -volname "$APP_NAME" \
   -srcfolder "$STAGE_DIR" \
+  -fs HFS+ \
+  -format UDRW \
   -ov \
-  -format UDZO \
-  "$DMG_PATH"
+  "$DMG_RW" >/dev/null
+
+mkdir -p "$DMG_MOUNT"
+if /usr/bin/hdiutil attach "$DMG_RW" -readwrite -noverify -noautoopen -mountpoint "$DMG_MOUNT" >/dev/null 2>&1; then
+  # Best-effort Finder icon layout + Retina background; bounded timeout prevents hangs in headless/CI sessions.
+  /usr/bin/osascript - "$DMG_MOUNT" <<'OSA' >/dev/null 2>&1 &
+on run argv
+  set mountPath to item 1 of argv
+  set mountAlias to POSIX file mountPath as alias
+  set bgAlias to POSIX file (mountPath & "/.background/dmg-bg.png") as alias
+  tell application "Finder"
+    open mountAlias
+    set win to container window of mountAlias
+    set current view of win to icon view
+    set toolbar visible of win to false
+    set statusbar visible of win to false
+    set the bounds of win to {160, 140, 760, 520}
+    set opts to the icon view options of win
+    set arrangement of opts to not arranged
+    set icon size of opts to 96
+    set background picture of opts to bgAlias
+    set position of item "APUS Reflex Dive.app" of win to {175, 210}
+    set position of item "Applications" of win to {425, 210}
+    set position of item "README-Install.txt" of win to {300, 330}
+    close win
+    open mountAlias
+    update mountAlias without registering applications
+    delay 1
+    close container window of mountAlias
+  end tell
+end run
+OSA
+  OSA_PID=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    kill -0 "$OSA_PID" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$OSA_PID" 2>/dev/null; then
+    kill "$OSA_PID" 2>/dev/null || true
+  fi
+  wait "$OSA_PID" 2>/dev/null || true
+  /bin/sync
+  /usr/bin/hdiutil detach "$DMG_MOUNT" >/dev/null 2>&1 || /usr/bin/hdiutil detach "$DMG_MOUNT" -force >/dev/null 2>&1 || true
+fi
+
+/usr/bin/hdiutil convert "$DMG_RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG_PATH" >/dev/null
 
 if [[ "$SIGN_ID" != "-" ]]; then
   if [[ "$USE_NOTARY_SIGNING" -eq 1 ]]; then
@@ -301,3 +371,8 @@ if [[ -e "$DIST_DIR/$DMG_NAME" ]] && ! /usr/bin/hdiutil imageinfo "$DIST_DIR/$DM
 fi
 mv "$DMG_PATH" "$DIST_DIR/$DMG_NAME"
 echo "==> Verified DMG ready: $DIST_DIR/$DMG_NAME"
+
+# 7. Build native macOS double-click .pkg installer unless --dmg-only
+if [[ "$DMG_ONLY" -eq 0 ]]; then
+  "$ROOT/scripts/build_pkg.sh" "$APP_BUNDLE"
+fi
