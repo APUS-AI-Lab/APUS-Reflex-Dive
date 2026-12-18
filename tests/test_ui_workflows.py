@@ -695,13 +695,17 @@ def test_changing_ui_origin_does_not_reuse_a_saved_key_or_probe_the_new_service(
 
 
 @pytest.mark.parametrize("slot", ["decision", "planner"])
-def test_ui_can_keep_a_key_on_the_same_origin_and_explicitly_replace_it_for_a_new_one(menu, slot):
+@pytest.mark.parametrize("replacement", ["old-fixture", "new-fixture", ""])
+def test_ui_accepts_an_explicit_key_update_on_a_new_origin(menu, slot, replacement):
     url, secret = ("reflex_url", "api_key") if slot == "decision" else ("planner_url", "planner_api_key")
     config.save_config(config.Config(**{url: "https://A.invalid/v1", secret: "old-fixture"}))
     status, _ = menu.call("/api/config", {url: "https://a.invalid:443/new/path", secret: "__KEEP__"})
     assert status == 200 and getattr(config.load_stored_config(), secret) == "old-fixture"
-    status, _ = menu.call("/api/config", {url: "https://b.invalid", secret: "new-fixture"})
-    assert status == 200 and getattr(config.load_stored_config(), secret) == "new-fixture"
+    status, response = menu.call("/api/config", {url: "https://b.invalid", secret: replacement})
+    assert status == 200 and "fixture" not in json.dumps(response)
+    for loaded in (config.load_stored_config(), config.load_config(), ui.make_client.call_args.args[0]):
+        assert getattr(loaded, url) == "https://b.invalid"
+        assert getattr(loaded, secret) == (replacement or None)
 
 
 @pytest.mark.parametrize("slot", ["decision", "planner"])

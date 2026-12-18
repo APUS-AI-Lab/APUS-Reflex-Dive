@@ -169,6 +169,7 @@ def _cmd_config(cfg: Config, args: argparse.Namespace) -> int:
         return 0
     if action == "set":
         changed = False
+        explicit_keys = set()
         if args.remote_url is not None:
             cfg.reflex_url = args.remote_url
             changed = True
@@ -180,6 +181,7 @@ def _cmd_config(cfg: Config, args: argparse.Namespace) -> int:
             changed = True
         if args.remote_key is not None:
             cfg.api_key = args.remote_key or None
+            explicit_keys.add("api_key")
             changed = True
         if args.set_mlx_url is not None:
             cfg.mlx_url = args.set_mlx_url
@@ -207,11 +209,12 @@ def _cmd_config(cfg: Config, args: argparse.Namespace) -> int:
             changed = True
         if args.planner_key is not None:
             cfg.planner_api_key = args.planner_key or None
+            explicit_keys.add("planner_api_key")
             changed = True
         if not changed:
             print("No fields provided. Use --help to see configurable flags.")
             return 1
-        path = save_config(cfg)
+        path = save_config(cfg, explicit_keys=explicit_keys)
         print(f"Updated configuration at {path}")
         return 0
     return 1
