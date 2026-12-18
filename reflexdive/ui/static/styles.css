@@ -1052,6 +1052,28 @@ input[type="text"], input[type="url"], input[type="password"], textarea {
   line-height: 1.4;
 }
 
+.tour-preference {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.tour-preference input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--coral-solid);
+}
+
+.tour-preference-error {
+  margin: 0;
+  font-size: 11px;
+  color: var(--coral-solid);
+}
+
 .tour-foot {
   display: flex;
   align-items: center;

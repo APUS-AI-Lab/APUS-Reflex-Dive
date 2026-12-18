@@ -10,6 +10,7 @@
   let recommendedMlx = "mlx-community/Qwen2.5-VL-7B-Instruct-4bit";
   let currentLang = "zh";
   let tourIndex = -1;
+  let tourOpened = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -195,6 +196,8 @@
       guide_tip_chrome: "小贴士：盯后台 Chrome/Edge 网页变化时，请保持窗口留出一角不被全屏完全遮挡，避免浏览器自身休眠停帧。",
       btn_replay_tour: "重播蒙版引导",
       tour_skip: "跳过引导",
+      tour_no_auto_show: "不再自动弹出引导",
+      tour_preference_error: "无法保存引导偏好，请重试。",
       tour_prev: "上一步",
       tour_next: "下一步",
       tour_done: "开始使用",
@@ -435,6 +438,8 @@
       guide_tip_chrome: "Tip: When watching background Chrome/Edge tabs, keep a small edge unoccluded so macOS doesn't freeze browser repaints.",
       btn_replay_tour: "Replay Tour",
       tour_skip: "Skip",
+      tour_no_auto_show: "Don’t show the tour automatically",
+      tour_preference_error: "Couldn’t save this preference. Try again.",
       tour_prev: "Back",
       tour_next: "Next",
       tour_done: "Get Started",
@@ -675,6 +680,8 @@
       guide_tip_chrome: "ヒント：裏画面の Chrome を監視する際は、スリープ防止のため窓の端を少し見える状態にしてください。",
       btn_replay_tour: "ガイドを再再生",
       tour_skip: "スキップ",
+      tour_no_auto_show: "ガイドを自動表示しない",
+      tour_preference_error: "設定を保存できませんでした。もう一度お試しください。",
       tour_prev: "戻る",
       tour_next: "次へ",
       tour_done: "はじめる",
@@ -915,6 +922,8 @@
       guide_tip_chrome: "팁: 백그라운드 Chrome 감시 시 브라우저 절전을 막기 위해 창 모서리가 조금 보이게 두세요.",
       btn_replay_tour: "가이드 다시 보기",
       tour_skip: "건너뛰기",
+      tour_no_auto_show: "가이드 자동 표시 안 함",
+      tour_preference_error: "설정을 저장하지 못했습니다. 다시 시도해 주세요.",
       tour_prev: "이전",
       tour_next: "다음",
       tour_done: "시작하기",
@@ -1961,17 +1970,49 @@
   }
 
   function startTour(stepIdx = 0) {
+    tourOpened = true;
     renderTourStep(Math.max(0, Math.min(TOUR_STEPS.length - 1, stepIdx)));
   }
 
   function closeTour() {
     tourIndex = -1;
     $("tourOverlay").hidden = true;
-    try {
-      window.localStorage.setItem("rdive_tour_done", "1");
-    } catch (_e) {}
     showView("home");
   }
+
+  const tourNoAutoShow = $("tourNoAutoShow");
+  const tourPreferenceError = $("tourPreferenceError");
+
+  async function loadTourPreference(defaultValue) {
+    tourNoAutoShow.checked = !defaultValue;
+    try {
+      const preference = await api("/api/tour-preference");
+      tourNoAutoShow.checked = !(preference.show_on_launch ?? defaultValue);
+    } catch (_e) {
+      // Retain the local default if the preference endpoint is unavailable.
+    } finally {
+      tourNoAutoShow.disabled = false;
+    }
+  }
+
+  tourNoAutoShow.addEventListener("change", async () => {
+    const showOnLaunch = !tourNoAutoShow.checked;
+    tourNoAutoShow.disabled = true;
+    tourPreferenceError.hidden = true;
+    try {
+      await api("/api/tour-preference", {
+        method: "POST",
+        body: { show_on_launch: showOnLaunch },
+        keepalive: true,
+      });
+    } catch (_e) {
+      tourNoAutoShow.checked = showOnLaunch;
+      tourPreferenceError.hidden = false;
+    } finally {
+      tourNoAutoShow.disabled = false;
+      if (tourIndex >= 0) renderTourStep(tourIndex);
+    }
+  });
 
   if ($("btnOpenTour")) $("btnOpenTour").addEventListener("click", () => startTour(0));
   if ($("btnReplayTour")) $("btnReplayTour").addEventListener("click", () => startTour(0));
@@ -2006,11 +2047,15 @@
   loadAll(true);
 
   const tourParam = params.get("tour");
+  const tourPreferenceReady = loadTourPreference(!tourDone);
   if (tourParam && tourParam !== "0") {
     const stepNum = Math.max(1, parseInt(tourParam, 10) || 1);
     window.setTimeout(() => startTour(stepNum - 1), 220);
-  } else if (!tourDone && tourParam !== "0" && params.get("view") !== "settings") {
-    window.setTimeout(() => startTour(0), 320);
+  } else if (tourParam !== "0" && params.get("view") !== "settings") {
+    window.setTimeout(async () => {
+      await tourPreferenceReady;
+      if (!tourOpened && $("appShell").dataset.view !== "settings" && !tourNoAutoShow.checked) startTour(0);
+    }, 320);
   }
 
   window.setInterval(() => loadAll(false), 4500);
