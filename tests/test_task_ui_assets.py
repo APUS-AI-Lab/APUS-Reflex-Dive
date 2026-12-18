@@ -361,7 +361,15 @@ async function run(){
    ["No visible change after input; paused without repeating it",/重复/],
    ["Action stopped (scroll_boundary); check the selected window",/方向/],
    ["Access denied; check window policy and macOS permissions",/权限/],
+   ["Screen Recording permission unavailable; grant access and restart APUS Reflex Dive",/录屏权限.*移除/],
  ]) assert.match((await show(reason))[1],expected);
+ st.permissions = {screen_recording:false, accessibility:true, checking:false};
+ await window.refresh();
+ assert.equal($("permScreenHint").hidden,false);
+ assert.match($("permScreenHint").textContent,/tccutil reset ScreenCapture/);
+ st.permissions = {screen_recording:true, accessibility:true, checking:false};
+ await window.refresh();
+ assert.equal($("permScreenHint").hidden,true);
  modes[0].click();
  $("quickInput").value="Preview";
  await $("btnRunCapsule").click();

@@ -45,8 +45,8 @@ VERSION="$("$PYTHON" -I -c 'from importlib.metadata import version; print(versio
 WHEEL="dist/apus_reflex_dive-${VERSION}-py3-none-any.whl"
 DMG="dist/APUS-Reflex-Dive-${VERSION}-$(uname -m).dmg"
 "$PYTHON" -m zipfile -t "$WHEEL"
-# Never submit a local PR test build for notarization.
-APPLE_SIGN_IDENTITY=- APPLE_NOTARY_PROFILE='' ./scripts/build_dmg.sh
+# Never submit a local PR test build for notarization. Preserve an explicit local signing identity if set.
+APPLE_SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:--}" APPLE_NOTARY_PROFILE='' ./scripts/build_dmg.sh
 "$PYTHON" -I - "$WHEEL" <<'PY'
 from pathlib import Path
 import sys

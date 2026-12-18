@@ -546,3 +546,18 @@ def test_press_enter_in_a_search_is_one_submit_not_an_additional_click(h, monkey
     h.planner.plan.side_effect = [plan(step("type", text="red apple", submit=True)), plan(step())]
     result = h.run(goal='Search for "red apple" and press Enter', session=h.session)
     assert result.completed and write.call_count == 1 and not h.click.called
+
+
+def test_screen_recording_permission_error_blocks_task_without_retry_loop(h):
+    from reflexdive.mac.capture import SCREEN_RECORDING_PERMISSION_MSG, ScreenRecordingPermissionError
+
+    h.capture.side_effect = ScreenRecordingPermissionError(SCREEN_RECORDING_PERMISSION_MSG)
+    result = h.run(goal="你好", session=h.session)
+    assert not result.completed
+    assert result.status == "blocked"
+    assert result.stopped_by_safety
+    assert result.turns == 1
+    assert result.notes == SCREEN_RECORDING_PERMISSION_MSG
+    assert not h.session.snapshot()["can_resume"]
+    assert not h.client.decide_target.called
+    assert not h.planner.plan.called

@@ -171,10 +171,32 @@ def test_unavailable_capture_service_has_bounded_failure(native):
     native.sck.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_.side_effect = (
         lambda a, b, callback: callback(None, "no permission")
     )
-    with pytest.raises(capture.CaptureError, match="Screen Recording"):
+    with pytest.raises(capture.ScreenRecordingPermissionError, match="Screen Recording"):
         native.source.capture_window(WIN)
     with pytest.raises(capture.CaptureError, match="timed out"):
         capture._wait_completion(lambda callback: None, timeout=0.001)
+    native.take.assert_not_called()
+
+
+@pytest.mark.parametrize("display", [False, True])
+def test_denied_screen_recording_preflight_blocks_without_invoking_screencapturekit(native, display):
+    native.q.CGPreflightScreenCaptureAccess = lambda: False
+    with pytest.raises(capture.ScreenRecordingPermissionError, match="Screen Recording"):
+        if display:
+            native.source.capture_display()
+        else:
+            native.source.capture_window(WIN)
+    native.sck.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_.assert_not_called()
+    native.take.assert_not_called()
+
+
+def test_screencapturekit_declined_error_classified_as_screen_recording_permission(native):
+    declined = NS(code=lambda: -3801)
+    native.sck.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_.side_effect = (
+        lambda a, b, callback: callback(None, declined)
+    )
+    with pytest.raises(capture.ScreenRecordingPermissionError, match="Screen Recording"):
+        native.source.capture_window(WIN)
     native.take.assert_not_called()
 
 

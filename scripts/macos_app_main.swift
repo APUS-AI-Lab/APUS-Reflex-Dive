@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var webView: WKWebView!
     var contextMenu: NSMenu!
     var backendProcess: Process?
+    var sigtermSource: DispatchSourceSignal?
     var setupWindow: NSWindow?
     var setupStatusLabel: NSTextField?
 
@@ -203,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         contextMenu.addItem(withTitle: "Open Control Center", action: #selector(openPopover(_:)), keyEquivalent: "")
         contextMenu.addItem(withTitle: "Open Studio in Browser", action: #selector(openInBrowser(_:)), keyEquivalent: "")
         contextMenu.addItem(NSMenuItem.separator())
+        contextMenu.addItem(withTitle: "Restart APUS Reflex Dive", action: #selector(restartApp(_:)), keyEquivalent: "")
         contextMenu.addItem(withTitle: "Quit APUS Reflex Dive", action: #selector(quitApp(_:)), keyEquivalent: "q")
         for item in contextMenu.items { item.target = self }
 
@@ -242,7 +244,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         }
     }
 
+    func installTerminationSignalHandler() {
+        signal(SIGTERM, SIG_IGN)
+        let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        src.setEventHandler { [weak self] in
+            self?.stopBackend()
+            NSApp.terminate(nil)
+        }
+        src.resume()
+        sigtermSource = src
+    }
+
+    func stopBackend() {
+        if let proc = backendProcess, proc.isRunning {
+            proc.terminate()
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installTerminationSignalHandler()
         installEditingCommands()
         if let py = pythonPath {
             finishLaunchingUI(with: py)
@@ -324,14 +344,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         }
     }
 
+    @objc func restartApp(_ sender: AnyObject?) {
+        stopBackend()
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        relaunch.arguments = ["-n", Bundle.main.bundleURL.path]
+        try? relaunch.run()
+        NSApp.terminate(sender)
+    }
+
     @objc func quitApp(_ sender: AnyObject?) {
         NSApp.terminate(sender)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if let proc = backendProcess, proc.isRunning {
-            proc.terminate()
-        }
+        stopBackend()
     }
 }
 
@@ -393,8 +420,10 @@ func resolvePython(resDir: URL) -> String? {
     let bundleParent = Bundle.main.bundleURL.deletingLastPathComponent()
     let repoParent = bundleParent.deletingLastPathComponent()
 
+    if let explicit = env["REFLEXDIVE_PYTHON"], !explicit.isEmpty, fm.isExecutableFile(atPath: explicit) {
+        return explicit
+    }
     var candidates: [String] = [
-        env["REFLEXDIVE_PYTHON"] ?? "",
         resDir.appendingPathComponent(".venv/bin/python").path,
         home.appendingPathComponent(".local/share/apus-reflex-dive/.venv/bin/python").path
     ]
@@ -413,7 +442,10 @@ func resolvePython(resDir: URL) -> String? {
         }
     }
     for path in candidates where !path.isEmpty {
-        if fm.isExecutableFile(atPath: path) { return path }
+        let siblingCli = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("rdive").path
+        if fm.isExecutableFile(atPath: path) && fm.isExecutableFile(atPath: siblingCli) {
+            return path
+        }
     }
     return nil
 }

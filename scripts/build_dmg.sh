@@ -117,14 +117,34 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# 5. Sign the app bundle (uses Apple Developer ID + Hardened Runtime when APPLE_SIGN_IDENTITY is set, else ad-hoc)
+# 5. Sign the app bundle:
+# - APPLE_SIGN_IDENTITY="-" (default): ad-hoc signature (CDHash changes each build)
+# - Developer ID Application / notarization: Hardened Runtime + secure timestamp
+# - Local / Apple Development certificate: stable TCC identity across local rebuilds without requiring timestamp server
 SIGN_ID="${APPLE_SIGN_IDENTITY:--}"
+USE_NOTARY_SIGNING=0
+if [[ -n "${APPLE_NOTARY_PROFILE:-}" || "$SIGN_ID" == "Developer ID Application:"* ]]; then
+  USE_NOTARY_SIGNING=1
+fi
 if [[ "$SIGN_ID" == "-" ]]; then
   /usr/bin/codesign --force --deep --sign - "$APP_BUNDLE"
   echo "==> Using an ad-hoc signature for local testing."
-else
-  /usr/bin/codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" "$APP_BUNDLE"
+  echo "    Note: ad-hoc rebuilds change CDHash; if Screen Recording stays denied after replacing an app, run:"
+  echo "          tccutil reset ScreenCapture ai.apus.reflexdive"
+elif [[ "$USE_NOTARY_SIGNING" -eq 1 ]]; then
+  if [[ -n "${APPLE_SIGN_KEYCHAIN:-}" ]]; then
+    /usr/bin/codesign --force --deep --options runtime --timestamp --keychain "$APPLE_SIGN_KEYCHAIN" --sign "$SIGN_ID" "$APP_BUNDLE"
+  else
+    /usr/bin/codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" "$APP_BUNDLE"
+  fi
   echo "==> Signed with Developer ID."
+else
+  if [[ -n "${APPLE_SIGN_KEYCHAIN:-}" ]]; then
+    /usr/bin/codesign --force --deep --keychain "$APPLE_SIGN_KEYCHAIN" --sign "$SIGN_ID" "$APP_BUNDLE"
+  else
+    /usr/bin/codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE"
+  fi
+  echo "==> Signed with local certificate identity (stable TCC identity across rebuilds)."
 fi
 # Exercise the packaged entry point without opening a window, then verify the seal.
 CLI_VERSION="$(cd "$BUILD_DIR" && REFLEXDIVE_PYTHON="$PYTHON" "$APP_BUNDLE/Contents/MacOS/APUSReflexDive" --cli --version)"
@@ -142,7 +162,7 @@ if [[ -e "$DEST" ]]; then
   fi
   PREVIOUS="$BUILD_DIR/previous.app"
   if ! /usr/bin/codesign --verify --deep --strict "$DEST" 2>/dev/null; then
-    PREVIOUS="$(mktemp -d "$DIST_DIR/.rdive-previous.XXXXXX")/$APP_NAME.app"
+    PREVIOUS="$(mktemp -d "$DIST_DIR/.rdive-previous.XXXXXX")/$APP_NAME.app.previous"
     echo "==> Retaining modified previous bundle at $PREVIOUS"
   fi
   mv "$DEST" "$PREVIOUS"
@@ -229,8 +249,20 @@ echo "==> Packaging compressed disk image: $DMG_NAME ..."
   -format UDZO \
   "$DMG_PATH"
 
-if [[ "${APPLE_SIGN_IDENTITY:--}" != "-" ]]; then
-  /usr/bin/codesign --force --timestamp --sign "$APPLE_SIGN_IDENTITY" "$DMG_PATH"
+if [[ "$SIGN_ID" != "-" ]]; then
+  if [[ "$USE_NOTARY_SIGNING" -eq 1 ]]; then
+    if [[ -n "${APPLE_SIGN_KEYCHAIN:-}" ]]; then
+      /usr/bin/codesign --force --timestamp --keychain "$APPLE_SIGN_KEYCHAIN" --sign "$SIGN_ID" "$DMG_PATH"
+    else
+      /usr/bin/codesign --force --timestamp --sign "$SIGN_ID" "$DMG_PATH"
+    fi
+  else
+    if [[ -n "${APPLE_SIGN_KEYCHAIN:-}" ]]; then
+      /usr/bin/codesign --force --keychain "$APPLE_SIGN_KEYCHAIN" --sign "$SIGN_ID" "$DMG_PATH"
+    else
+      /usr/bin/codesign --force --sign "$SIGN_ID" "$DMG_PATH"
+    fi
+  fi
 fi
 
 if [[ -n "${APPLE_NOTARY_PROFILE:-}" ]]; then

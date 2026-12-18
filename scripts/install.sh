@@ -102,6 +102,22 @@ fi
 # The Swift bootstrap and DMG installer share a stable venv and separate source snapshots.
 # Never merge modules into an earlier checkout or replace custom recipes and settings.
 RUNTIME="$APP_DIR"
+SNAPSHOT=""
+CREATED_VENV=0
+INSTALL_OK=0
+_cleanup_failed_install() {
+  local status=$?
+  if [[ "$INSTALL_OK" -ne 1 ]]; then
+    if [[ "$CREATED_VENV" -eq 1 && -d "$RUNTIME/.venv" ]]; then
+      rm -rf "$RUNTIME/.venv"
+    fi
+    if [[ -n "$SNAPSHOT" && -d "$SNAPSHOT" ]]; then
+      rm -rf "$SNAPSHOT"
+    fi
+  fi
+  return "$status"
+}
+trap _cleanup_failed_install EXIT
 if [[ "$FROM_BUNDLE" -eq 1 ]]; then
   RUNTIME="$HOME/.local/share/apus-reflex-dive"
   if [[ -L "$RUNTIME" || -L "$RUNTIME/.venv" ]]; then
@@ -130,6 +146,9 @@ fi
 # Positional arguments also work on macOS Bash 3.2 with nounset and no extras.
 PYTHON="$RUNTIME/.venv/bin/python"
 if [[ ! -x "$PYTHON" ]]; then
+  if [[ ! -e "$RUNTIME/.venv" ]]; then
+    CREATED_VENV=1
+  fi
   uv venv --python 3.13 "$RUNTIME/.venv"
 fi
 set -- uv pip install --python "$PYTHON" --editable "$APP_DIR"
@@ -152,10 +171,11 @@ echo "==> Syncing Python runtime & dependencies in $APP_DIR..."
 from pathlib import Path
 import reflexdive, sys
 source = Path(reflexdive.__file__).resolve().parent
-if source != Path(sys.argv[1]) / "reflexdive":
+if source != Path(sys.argv[1]).resolve() / "reflexdive":
     sys.exit(f"Unexpected source location: {source}")
 print(f"==> Verified source: {source}")
 ' "$APP_DIR"
+INSTALL_OK=1
 
 # 5. Link `rdive` CLI into ~/.local/bin
 mkdir -p "$HOME/.local/bin"
@@ -191,12 +211,16 @@ if [[ "$WITH_APP" -eq 1 && "$(uname -s)" == "Darwin" ]]; then
   cp -R "$APP_DIR/dist/APUS Reflex Dive.app" "$STAGE/"
   if [[ -e "$DEST" || -L "$DEST" ]]; then
     BACKUP="$(mktemp -d "$HOME/Applications/.rdive-previous.XXXXXX")"
-    mv "$DEST" "$BACKUP/"
+    mv "$DEST" "$BACKUP/APUS Reflex Dive.app.previous"
     echo "==> Previous app retained in $BACKUP"
   fi
   mv "$STAGE/APUS Reflex Dive.app" "$DEST"
   rmdir "$STAGE"
   echo "==> Installed app: $DEST"
+  if [[ "${APPLE_SIGN_IDENTITY:--}" == "-" ]]; then
+    echo "TIP: Ad-hoc builds change code hash on reinstall. If Screen Recording stays denied after toggling it on,"
+    echo "     run: tccutil reset ScreenCapture ai.apus.reflexdive (or remove & re-add in System Settings), then reopen."
+  fi
 fi
 
 echo ""

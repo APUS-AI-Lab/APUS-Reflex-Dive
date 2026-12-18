@@ -14,7 +14,7 @@ from PIL import Image
 
 from ..types import CapturedFrame, Rect, WindowInfo
 from . import capture
-from .capture import CaptureError
+from .capture import CaptureError, ScreenRecordingPermissionError
 
 _LOG = logging.getLogger(__name__)
 _MAX_BYTES = 32 * 1024 * 1024
@@ -36,7 +36,7 @@ def _live(window: WindowInfo) -> tuple[WindowInfo, float]:
 
     capture.require_desktop()
     if not capture.screen_recording_granted():
-        raise CaptureError("Screen Recording permission unavailable")
+        raise ScreenRecordingPermissionError("Screen Recording permission unavailable")
     rows = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionIncludingWindow, window.window_id)
     if (
         not rows

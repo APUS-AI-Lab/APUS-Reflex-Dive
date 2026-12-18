@@ -197,3 +197,81 @@ def test_native_launcher_and_bundle_declare_same_deployment_target():
     assert '-target "${ARCH}-apple-macosx${MACOS_MIN}"' in script
     assert "<key>LSMinimumSystemVersion</key>\n  <string>${MACOS_MIN}</string>" in script
     assert "/usr/bin/otool -l" in script
+
+
+def test_failed_cold_bundle_install_cleans_partial_venv_and_snapshot(isolated):
+    repo, home, run = isolated
+    (repo / "reflexdive").mkdir(parents=True)
+    (repo / "README.md").write_text("# Test")
+    runtime = home / ".local/share/apus-reflex-dive"
+    uv_stub = repo.parent / "tools/uv"
+    executable(
+        uv_stub,
+        'if [[ "$1" == "venv" ]]; then\n'
+        '  mkdir -p "$4/bin"\n'
+        '  printf "#!/bin/sh\\nexit 0\\n" > "$4/bin/python"\n'
+        '  chmod +x "$4/bin/python"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 42\n",
+    )
+    failed = run("install.sh", "--from-bundle")
+    assert failed.returncode == 42
+    assert not (runtime / ".venv").exists()
+    assert not list(runtime.glob("source.*"))
+
+    # A failed upgrade must preserve an already-existing working venv.
+    (runtime / ".venv/bin").mkdir(parents=True)
+    sentinel = runtime / ".venv/bin/python"
+    executable(sentinel, "exit 0")
+    upgrade_fail = run("install.sh", "--from-bundle")
+    assert upgrade_fail.returncode == 42
+    assert sentinel.is_file()
+    assert not list(runtime.glob("source.*"))
+
+
+def test_upgrade_backup_avoids_duplicate_app_bundle_extension(isolated):
+    repo, home, run = isolated
+    old = home / "Applications" / APP
+    old.mkdir(parents=True)
+    (old / "custom-data").write_text("preserve")
+    new = repo / "dist" / APP
+    new.mkdir(parents=True)
+    (new / "current-source").write_text("PR")
+    executable(repo / "scripts/build_dmg.sh", "exit 0")
+    result = run("install.sh", "--with-app")
+    if sys.platform == "darwin":
+        assert result.returncode == 0, result.stderr
+        backups = list((home / "Applications").glob(".rdive-previous.*"))
+        assert len(backups) == 1
+        assert not (backups[0] / APP).exists()
+        assert (backups[0] / f"{APP}.previous" / "custom-data").read_text() == "preserve"
+
+
+def test_build_signing_supports_local_certificate_and_preserves_env_identity():
+    builder = (ROOT / "scripts/build_dmg.sh").read_text()
+    checker = (ROOT / "scripts/check_local_build.sh").read_text()
+    assert '"$SIGN_ID" == "Developer ID Application:"*' in builder
+    assert '/usr/bin/codesign --force --deep --sign "$SIGN_ID" "$APP_BUNDLE"' in builder
+    assert (
+        '/usr/bin/codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" "$APP_BUNDLE"'
+        in builder
+    )
+    assert (
+        "APPLE_SIGN_IDENTITY=\"${APPLE_SIGN_IDENTITY:--}\" APPLE_NOTARY_PROFILE='' ./scripts/build_dmg.sh"
+        in checker
+    )
+
+
+def test_swift_launcher_checks_complete_venv_and_supports_clean_restart():
+    swift = (ROOT / "scripts/macos_app_main.swift").read_text()
+    assert 'appendingPathComponent("rdive")' in swift
+    assert "makeSignalSource(signal: SIGTERM" in swift
+    assert '"Restart APUS Reflex Dive"' in swift
+
+
+def test_installer_source_check_resolves_symlinked_paths():
+    installer = (ROOT / "scripts/install.sh").read_text()
+    assert 'Path(sys.argv[1]).resolve() / "reflexdive"' in installer
+    builder = (ROOT / "scripts/build_dmg.sh").read_text()
+    assert "APPLE_SIGN_KEYCHAIN" in builder

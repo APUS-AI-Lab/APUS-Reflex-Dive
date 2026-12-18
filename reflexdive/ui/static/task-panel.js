@@ -50,6 +50,10 @@ window.mountTaskPanel = function mountTaskPanel({ $, api, t, onActivity = () => 
       "Already inspected this viewport; no further progress", "scroll_no_progress",
     ]],
     ["task_scroll_end", ["scroll_boundary"]],
+    ["task_screen_permission", [
+      "Screen Recording permission unavailable; grant access and restart APUS Reflex Dive",
+      "Screen Recording permission unavailable",
+    ]],
     ["task_permissions", [
       "Access denied; check window policy and macOS permissions", "Window access denied.", "permission_denied",
     ]],

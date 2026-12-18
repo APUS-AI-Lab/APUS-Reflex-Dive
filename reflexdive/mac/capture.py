@@ -20,6 +20,15 @@ class CaptureError(RuntimeError):
     """Raised when macOS screen/window capture fails (e.g. missing Screen Recording permission)."""
 
 
+class ScreenRecordingPermissionError(CaptureError):
+    """Raised when macOS TCC denies Screen Recording permission for the active process."""
+
+
+SCREEN_RECORDING_PERMISSION_MSG = (
+    "Screen Recording permission unavailable; grant access and restart APUS Reflex Dive"
+)
+
+
 def desktop_available() -> bool:
     """TCC may remain granted after the user has locked or left this console."""
     try:
@@ -93,6 +102,45 @@ def screen_recording_granted() -> bool:
         return bool(Q.CGPreflightScreenCaptureAccess())
     except Exception:
         return False
+
+
+def _screen_recording_preflight_denied() -> bool:
+    """Return True only when Quartz explicitly reports Screen Recording is denied."""
+    try:
+        import Quartz as Q
+
+        preflight = getattr(Q, "CGPreflightScreenCaptureAccess", None)
+        if preflight is None:
+            return False
+        return not bool(preflight())
+    except Exception:
+        return False
+
+
+def _is_screen_recording_permission_error(error: Any) -> bool:
+    """Detect ScreenCaptureKit TCC / user-declined authorization failures."""
+    if error is None:
+        return False
+    code_fn = getattr(error, "code", None)
+    if callable(code_fn):
+        try:
+            if int(code_fn()) == -3801:
+                return True
+        except Exception:
+            pass
+    text = str(error).lower()
+    return any(
+        token in text
+        for token in (
+            "-3801",
+            "declined",
+            "permission",
+            "not authorized",
+            "not permitted",
+            "unauthorized",
+            "tcc",
+        )
+    )
 
 
 def primary_display_bounds() -> tuple[Rect, float]:
@@ -190,6 +238,8 @@ def find_window(query: str) -> WindowInfo | None:
 def _get_shareable_content() -> Any:
     import ScreenCaptureKit as SCK
 
+    if _screen_recording_preflight_denied():
+        raise ScreenRecordingPermissionError(SCREEN_RECORDING_PERMISSION_MSG)
     content, error = _wait_completion(
         lambda h: (
             SCK.SCShareableContent.getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler_(
@@ -198,7 +248,10 @@ def _get_shareable_content() -> Any:
         )
     )
     if content is None:
-        raise CaptureError(f"Unable to read ScreenCaptureKit content (grant Screen Recording): {error}")
+        msg = f"Unable to read ScreenCaptureKit content (grant Screen Recording): {error}"
+        if _is_screen_recording_permission_error(error):
+            raise ScreenRecordingPermissionError(msg)
+        raise CaptureError(msg)
     return content
 
 
@@ -260,7 +313,10 @@ def capture_window(
         )
     )
     if cgimg is None:
-        raise CaptureError(f"Window screenshot failed for {window.display_label}: {error}")
+        msg = f"Window screenshot failed for {window.display_label}: {error}"
+        if _is_screen_recording_permission_error(error):
+            raise ScreenRecordingPermissionError(msg)
+        raise CaptureError(msg)
 
     require_desktop()
     pil = _cgimage_to_pil(cgimg)
@@ -311,7 +367,10 @@ def capture_display(
         )
     )
     if cgimg is None:
-        raise CaptureError(f"Display screenshot failed: {error}")
+        msg = f"Display screenshot failed: {error}"
+        if _is_screen_recording_permission_error(error):
+            raise ScreenRecordingPermissionError(msg)
+        raise CaptureError(msg)
 
     require_desktop()
     if Q.CGMainDisplayID() != main_id:

@@ -28,7 +28,12 @@ from ..engine.task_window import (
 )
 from ..mac.adapter import MacActionActuator
 from ..mac.ax import set_candidate_text
-from ..mac.capture import CaptureError, list_windows
+from ..mac.capture import (
+    SCREEN_RECORDING_PERMISSION_MSG,
+    CaptureError,
+    ScreenRecordingPermissionError,
+    list_windows,
+)
 from ..mac.overlay import show_point_overlay
 from ..mac.scroll import foreground_click, scroll_containers, scroll_window
 from ..types import Candidate, SafetyVerdict, WindowInfo
@@ -476,6 +481,8 @@ def run_do(
         session.finish(exc.status, str(exc))
     except PlannerCancelled:
         session.finish("cancelled", "Planning cancelled")
+    except ScreenRecordingPermissionError:
+        session.finish("blocked", SCREEN_RECORDING_PERMISSION_MSG)
     except PermissionError:
         session.finish("blocked", "Access denied; check window policy and macOS permissions")
     except InvalidPlan as exc:

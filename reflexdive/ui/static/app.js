@@ -54,6 +54,7 @@
       task_changed: "窗口内容或位置变了。等画面稳定后再试。",
       task_no_change: "操作后画面没有变化。请先核对结果，避免重复操作。",
       task_scroll_end: "已到滚动边界。请换个方向或核对目标位置。",
+      task_screen_permission: "当前进程未获得 macOS 录屏权限。若系统设置中已打开（如重装或临时签名重编后），请先在「录屏与系统录音」选中 APUS Reflex Dive 点「-」移除再重新开启，然后完全退出并重开应用。",
       task_permissions: "请检查窗口访问策略及 macOS 的录屏和辅助功能权限。",
       task_show_window: "请将目标窗口移到前台，确保没有遮挡。",
       task_pointer_needed: "后台无法操作这个控件。请手动操作，或在「接管」中授权前台指针。",
@@ -176,6 +177,7 @@
       perm_checking: "检查中",
       perm_pending: (n) => `${n}/2 待开启`,
       perm_screen: "屏幕录制",
+      perm_screen_hint: "开启后请完全退出并重开应用生效；若开关已开仍提示未授权（如覆盖安装或本地临时签名重编），请在系统设置点「-」移除旧项后重新添加，或执行 tccutil reset ScreenCapture ai.apus.reflexdive。",
       perm_ax: "辅助功能 (AX)",
       perm_whisper: "离线语音 Whisper",
       perm_ok: "已开启",
@@ -292,6 +294,7 @@
       task_changed: "The window changed. Try again once the screen settles.",
       task_no_change: "The screen did not change. Check the result before trying again.",
       task_scroll_end: "No further scrolling in this direction. Check the target or reverse direction.",
+      task_screen_permission: "Screen Recording permission is inactive for this running build. If already enabled in System Settings (e.g. after reinstalling or rebuilding an ad-hoc app), remove APUS Reflex Dive with '-' and re-add it, then fully quit and reopen the app.",
       task_permissions: "Check window access rules and macOS Screen Recording and Accessibility permissions.",
       task_show_window: "Bring the target window to the front and keep it visible.",
       task_pointer_needed: "This control needs a pointer. Use it manually or grant pointer access in Drive.",
@@ -414,6 +417,7 @@
       perm_checking: "Checking",
       perm_pending: (n) => `${n}/2 needed`,
       perm_screen: "Screen Recording",
+      perm_screen_hint: "Fully quit and reopen the app after granting access. If the switch is already on after reinstalling or rebuilding an ad-hoc build, remove the old entry with '-' and re-add it (or run tccutil reset ScreenCapture ai.apus.reflexdive).",
       perm_ax: "Accessibility (AX)",
       perm_whisper: "Offline Whisper Voice",
       perm_ok: "Granted",
@@ -530,6 +534,7 @@
       task_changed: "ウインドウが変化しました。画面が安定してから再試行してください。",
       task_no_change: "画面に変化がありません。再操作の前に結果を確認してください。",
       task_scroll_end: "これ以上スクロールできません。方向を変えるか、対象の位置を確認してください。",
+      task_screen_permission: "このアプリ実行プロセスで macOS の画面収録権限が有効になっていません。システム設定で既にオンの場合（再インストールやローカル再ビルド後など）は「-」で削除して再度追加し、アプリを完全に終了して再起動してください。",
       task_permissions: "ウインドウのアクセス設定と macOS の画面収録・アクセシビリティ権限を確認してください。",
       task_show_window: "対象のウインドウを最前面に移動してください。",
       task_pointer_needed: "裏では操作できません。手動で操作するか、自動操作でポインタを許可してください。",
@@ -652,6 +657,7 @@
       perm_checking: "確認中",
       perm_pending: (n) => `${n}/2 要許可`,
       perm_screen: "画面収録",
+      perm_screen_hint: "許可後はアプリを完全に終了して再起動してください。オンのまま要求が出る場合（再インストールやアドホック再ビルド後）は「-」で一度削除して再追加するか、tccutil reset ScreenCapture ai.apus.reflexdive を実行してください。",
       perm_ax: "アクセシビリティ",
       perm_whisper: "オフライン音声 Whisper",
       perm_ok: "許可済",
@@ -768,6 +774,7 @@
       task_changed: "창이 변경되었습니다. 화면이 안정되면 다시 시도하세요.",
       task_no_change: "화면에 변화가 없습니다. 다시 실행하기 전에 결과를 확인하세요.",
       task_scroll_end: "더 이상 스크롤할 수 없습니다. 방향을 바꾸거나 대상 위치를 확인하세요.",
+      task_screen_permission: "현재 실행 중인 앱 빌드에서 macOS 화면 기록 권한이 활성화되지 않았습니다. 시스템 설정에 이미 켜져 있다면(재설치 또는 로컬 재빌드 후) '-'로 제거한 뒤 다시 추가하고 앱을 완전히 종료했다가 다시 여세요.",
       task_permissions: "창 접근 설정과 macOS 화면 기록 및 손쉬운 사용 권한을 확인하세요.",
       task_show_window: "대상 창을 맨 앞으로 가져와 가리지 않도록 하세요.",
       task_pointer_needed: "백그라운드에서 조작할 수 없습니다. 직접 조작하거나 자동 실행에서 커서 사용을 허용하세요.",
@@ -890,6 +897,7 @@
       perm_checking: "확인 중",
       perm_pending: (n) => `${n}/2 필요`,
       perm_screen: "화면 기록",
+      perm_screen_hint: "허용 후 앱을 완전히 종료하고 다시 여세요. 스위치가 켜져 있는데도 계속 요청되면(재설치 또는 ad-hoc 재빌드 후) '-'로 기존 항목을 제거하고 다시 추가하거나 tccutil reset ScreenCapture ai.apus.reflexdive 를 실행하세요.",
       perm_ax: "손쉬운 사용 (AX)",
       perm_whisper: "오프라인 Whisper 음성",
       perm_ok: "허용됨",
@@ -1437,6 +1445,11 @@
     ];
     const okCore = (perms.screen_recording ? 1 : 0) + (perms.accessibility ? 1 : 0);
     $("permSummaryMeta").textContent = perms.checking ? t("perm_checking") : okCore === 2 ? t("perm_ready") : t("perm_pending", 2 - okCore);
+    if ($("permScreenHint")) {
+      const needScreen = !perms.checking && perms.screen_recording === false;
+      $("permScreenHint").hidden = !needScreen;
+      $("permScreenHint").textContent = needScreen ? t("perm_screen_hint") : "";
+    }
     if ($("voiceInstallFeedback")) {
       $("voiceInstallFeedback").textContent = vi.status === "error" || vi.status === "installing" ? vi.detail || "" : "";
     }

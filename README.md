@@ -183,6 +183,8 @@ The native build compiles the Swift launcher with a macOS 14.0 deployment target
 
 For distribution, use a configured Developer ID via `APPLE_SIGN_IDENTITY`. Supplying `APPLE_NOTARY_PROFILE` also submits the DMG to Apple for notarization. Only set these variables for authorized releases. Local signature and disk-image checks do not establish notarization.
 
+**macOS Screen Recording permission after rebuilding or upgrading an ad-hoc build**: macOS binds Screen Recording TCC grants for ad-hoc signed apps (`APPLE_SIGN_IDENTITY=-`) to each build's `cdhash`. After replacing an ad-hoc `.app`—or if multiple copies exist in `/Applications`, `~/Applications`, and `dist/`—System Settings may still show the switch ON while macOS prompts again and hides window titles. Remove the stale entry with `-` in **System Settings → Privacy & Security → Screen & System Audio Recording** (or run `tccutil reset ScreenCapture ai.apus.reflexdive`), re-add the single installed app, and fully quit and reopen it. To preserve macOS permissions across local rebuilds without a Developer ID, create a trusted local Code Signing certificate via **Keychain Access → Certificate Assistant → Create a Certificate** (`Certificate Type: Code Signing`) and pass `APPLE_SIGN_IDENTITY="<Certificate Name>"` when building.
+
 ### 3. Verify the upgrade and record evidence
 
 Quit any older menu-bar instance before testing the new bundle. To test an installed copy, compare the source file changed by your PR with the copy under `Contents/Resources/app/`, then launch that exact app. The following commands compare the CLI source and open the newly built app.

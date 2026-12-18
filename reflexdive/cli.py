@@ -112,7 +112,9 @@ def _cmd_doctor(cfg: Config) -> int:
 
     sr = screen_recording_granted()
     ax = ax_is_trusted()
-    print(f"  Screen Record  : {'OK' if sr else 'MISSING (grant in System Settings > Privacy)'}")
+    print(
+        f"  Screen Record  : {'OK' if sr else 'MISSING (grant in System Settings > Privacy, then quit & reopen; after ad-hoc rebuild run: tccutil reset ScreenCapture ai.apus.reflexdive)'}"
+    )
     print(f"  Accessibility  : {'OK' if ax else 'MISSING (grant in System Settings > Privacy)'}")
 
     try:
