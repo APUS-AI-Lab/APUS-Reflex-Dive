@@ -282,7 +282,11 @@ class ReflexClient:
         extra_headers: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], float]:
         target = f"{self.prefix}{path}"
-        headers = {"Accept": "application/json", "Connection": "keep-alive"}
+        headers = {
+            "Accept": "application/json",
+            "Connection": "keep-alive",
+            "User-Agent": "APUS-Reflex-Dive/0.1",
+        }
         if self.api_key:
             if self.protocol == "google":
                 headers["x-goog-api-key"] = self.api_key
@@ -431,6 +435,9 @@ class ReflexClient:
         state: Any,
         questions: dict[str, dict[str, Any]],
         images: list[str] | None = None,
+        videos: list[str] | None = None,
+        passes: int | None = None,
+        tau_loop: float | None = None,
         cache_salt: str | None = None,
     ) -> ReflexResponse:
         """Issue one parallel multi-question decision forward pass across any supported protocol."""
@@ -550,6 +557,12 @@ class ReflexClient:
             }
             if images:
                 payload["images"] = images
+            if videos:
+                payload["videos"] = videos
+            if passes is not None:
+                payload["passes"] = int(passes)
+            if tau_loop is not None:
+                payload["tau_loop"] = float(tau_loop)
             if cache_salt and self._supports_cache_salt:
                 payload["cache_salt"] = cache_salt
             path = "/v1/systemone"

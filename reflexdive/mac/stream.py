@@ -82,13 +82,30 @@ def _output_class():
     class ReflexWindowOutput(NSObject, protocols=[objc.protocolNamed("SCStreamOutput")]):
         def stream_didOutputSampleBuffer_ofType_(self, stream, sample, kind):
             try:
-                if kind != SCK.SCStreamOutputTypeScreen or not CM.CMSampleBufferIsValid(sample):
+                if not CM.CMSampleBufferIsValid(sample):
                     return
-                entries = CM.CMSampleBufferGetSampleAttachmentsArray(sample, False)
-                if not entries or entries[0].get(SCK.SCStreamFrameInfoStatus) != SCK.SCFrameStatusComplete:
-                    return
-                pts = CM.CMTimeGetSeconds(CM.CMSampleBufferGetPresentationTimeStamp(sample))
-                self.publish(_copy_pixels(CM.CMSampleBufferGetImageBuffer(sample)), pts)
+                if kind == SCK.SCStreamOutputTypeScreen:
+                    entries = CM.CMSampleBufferGetSampleAttachmentsArray(sample, False)
+                    if (
+                        not entries
+                        or entries[0].get(SCK.SCStreamFrameInfoStatus) != SCK.SCFrameStatusComplete
+                    ):
+                        return
+                    pts = CM.CMTimeGetSeconds(CM.CMSampleBufferGetPresentationTimeStamp(sample))
+                    self.publish(_copy_pixels(CM.CMSampleBufferGetImageBuffer(sample)), pts)
+                elif kind == getattr(SCK, "SCStreamOutputTypeAudio", 1):
+                    cb = getattr(self, "publish_audio", None)
+                    if cb is None:
+                        return
+                    bb = CM.CMSampleBufferGetDataBuffer(sample)
+                    if bb is None:
+                        return
+                    length = int(CM.CMBlockBufferGetDataLength(bb))
+                    if length <= 0:
+                        return
+                    res = CM.CMBlockBufferCopyDataBytes(bb, 0, length, bytearray(length))
+                    if isinstance(res, tuple) and res[0] == 0 and res[1]:
+                        cb(bytes(res[1]))
             except Exception:
                 _LOG.exception("Invalid ScreenCaptureKit sample")
 
@@ -96,11 +113,23 @@ def _output_class():
 
 
 class WindowStream:
-    def __init__(self, window: WindowInfo, max_edge: int = 1280):
+    def __init__(
+        self,
+        window: WindowInfo,
+        max_edge: int = 1280,
+        *,
+        fps: int = 12,
+        capture_audio: bool = False,
+        audio_sample_rate: int = 16_000,
+    ):
         self.window = window
         self.max_edge = max_edge
+        self.fps = max(1, min(60, int(fps)))
+        self.capture_audio = bool(capture_audio)
+        self.audio_sample_rate = int(audio_sample_rate)
         self._cv = threading.Condition()
         self._frames: deque[StreamFrame] = deque(maxlen=4)
+        self._audio_buf = bytearray()
         self._generation = self._seq = 0
         self._closed = False
         self._scale = None
@@ -155,17 +184,32 @@ class WindowStream:
         cfg.setShowsCursor_(False)
         cfg.setPixelFormat_(Q.kCVPixelFormatType_32BGRA)
         # Bound delay to the next presentation without changing inference cadence.
-        cfg.setMinimumFrameInterval_(CM.CMTimeMake(1, 12))
+        cfg.setMinimumFrameInterval_(CM.CMTimeMake(1, self.fps))
         cfg.setQueueDepth_(3)
+        if self.capture_audio and hasattr(cfg, "setCapturesAudio_"):
+            cfg.setCapturesAudio_(True)
+            if hasattr(cfg, "setSampleRate_"):
+                cfg.setSampleRate_(self.audio_sample_rate)
+            if hasattr(cfg, "setChannelCount_"):
+                cfg.setChannelCount_(1)
         output = _output_class().alloc().init()
         generation = self._generation
         output.publish = lambda image, pts: self._publish(image, pts, generation)
+        if self.capture_audio:
+            output.publish_audio = lambda raw: self._publish_audio(raw, generation)
         stream = SCK.SCStream.alloc().initWithFilter_configuration_delegate_(filt, cfg, None)
         ok, error = stream.addStreamOutput_type_sampleHandlerQueue_error_(
             output, SCK.SCStreamOutputTypeScreen, None, None
         )
         if not ok:
             raise CaptureError(str(error))
+        if self.capture_audio and hasattr(SCK, "SCStreamOutputTypeAudio"):
+            try:
+                stream.addStreamOutput_type_sampleHandlerQueue_error_(
+                    output, SCK.SCStreamOutputTypeAudio, None, None
+                )
+            except Exception:
+                _LOG.warning("Window audio capture unavailable; continuing with video stream only")
         with self._cv:
             if self._closed:
                 raise CaptureError("Closed window stream")
@@ -193,6 +237,34 @@ class WindowStream:
             self._last_time = pts
             self._frames.append(StreamFrame(frame, self._seq, generation, False, pts))
             self._cv.notify_all()
+
+    def _publish_audio(self, raw_float_or_pcm: bytes, generation: int) -> None:
+        # ScreenCaptureKit delivers 32-bit float PCM by default; convert to int16 mono for DSP.
+        import array as _arr
+        import struct
+
+        if not raw_float_or_pcm:
+            return
+        usable = (len(raw_float_or_pcm) // 4) * 4
+        if usable <= 0:
+            return
+        floats = struct.unpack(f"<{usable // 4}f", raw_float_or_pcm[:usable])
+        pcm = _arr.array("h", (max(-32767, min(32767, int(v * 32767.0))) for v in floats))
+        with self._cv:
+            if generation != self._generation or self._closed:
+                return
+            self._audio_buf.extend(pcm.tobytes())
+            max_bytes = self.audio_sample_rate * 2 * 4  # keep last 4 seconds causally
+            if len(self._audio_buf) > max_bytes:
+                del self._audio_buf[: len(self._audio_buf) - max_bytes]
+
+    def recent_audio_pcm(self, max_seconds: float = 2.5) -> tuple[bytes, int]:
+        """Return trailing mono 16-bit PCM bytes captured from the watched window."""
+        n_bytes = int(max(0.1, max_seconds) * self.audio_sample_rate) * 2
+        with self._cv:
+            if not self._audio_buf:
+                return b"", self.audio_sample_rate
+            return bytes(self._audio_buf[-n_bytes:]), self.audio_sample_rate
 
     def read(self, after_seq=0, timeout=0.35, *, ordered=False) -> StreamFrame:
         # A previously unread frame may still predate the current poll. Only
