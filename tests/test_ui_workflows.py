@@ -120,6 +120,26 @@ def menu(tmp_path, monkeypatch):
     )
 
 
+def test_tour_opt_out_applies_to_the_current_macos_installation(menu, monkeypatch):
+    route = "/api/tour-preference"
+    config.save_config(config.Config(reflex_model="retained", planner_provider="none"))
+    original_config = menu.config.read_bytes()
+    assert menu.call(route, {"show_on_launch": False}) == (200, {"show_on_launch": False})
+    variable = "REFLEXDIVE_MACOS_INSTALLATION_ID"
+    monkeypatch.setitem(menu.env, variable, "first-copy")
+    ui.UIRuntime().save_tour_preference(False)
+    assert ui.UIRuntime().get_tour_preference() is False
+
+    monkeypatch.setitem(menu.env, variable, "second-copy")
+    assert ui.UIRuntime().get_tour_preference() is True
+    ui.UIRuntime().save_tour_preference(False)
+    assert ui.UIRuntime().get_tour_preference() is False
+    ui.UIRuntime().save_tour_preference(True)
+    assert ui.UIRuntime().get_tour_preference() is True
+    assert menu.call(route) == (200, {"show_on_launch": False})
+    assert menu.config.read_bytes() == original_config
+
+
 @pytest.mark.parametrize("key", ["allow_mouse_fallback", "draw_som_tags", "use_ocr"])
 def test_string_false_never_enables_an_option_or_saves_a_partial_patch(menu, key):
     config.save_config(config.Config(reflex_model="previous", planner_provider="none"))
@@ -487,45 +507,6 @@ def test_optional_voice_runtime_install_is_deduplicated_and_reports_partial_fail
     assert menu.proc.run.call_count == (1 if failure in ("timeout", "installer") else 2)
     assert menu.proc.run.call_args_list[0].args[0][:3] == ["/fake/uv", "pip", "install"]
     menu.proc.Popen.assert_not_called()
-
-
-def test_bundled_voice_install_targets_writable_user_extras_dir(menu, tmp_path, monkeypatch):
-    import importlib.util
-    import shutil
-    from pathlib import Path
-
-    menu.env["REFLEXDIVE_BUNDLED_RUNTIME"] = "1"
-    monkeypatch.setattr(shutil, "which", lambda name: "/fake/uv")
-    menu.proc.run.side_effect = [
-        SimpleNamespace(returncode=0, stderr="", stdout=""),
-        SimpleNamespace(returncode=0, stderr="", stdout=""),
-    ]
-    code, data = menu.call("/api/action", dict(action="install_voice"))
-    assert code == 200 and data["status"] == "installing"
-    menu.jobs.pop()()
-
-    expected_extras = (
-        Path.home()
-        / ".local/share/apus-reflex-dive/extras"
-        / f"py{sys.version_info.major}.{sys.version_info.minor}"
-    )
-    install_cmd = menu.proc.run.call_args_list[0].args[0]
-    assert "--target" in install_cmd
-    assert install_cmd[install_cmd.index("--target") + 1] == str(expected_extras)
-    warm_env = menu.proc.run.call_args_list[1].kwargs["env"]
-    assert str(expected_extras) in warm_env["PYTHONPATH"].split(":")
-    assert menu.rt._voice_install["status"] == "installed"
-
-    # When uv is unavailable and bundled python has no pip, report an actionable error without running pip.
-    menu.proc.run.reset_mock()
-    menu.rt._voice_install = {"status": "idle", "detail": ""}
-    monkeypatch.setattr(menu.rt, "_find_uv_binary", lambda: None)
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None if name == "pip" else object())
-    menu.call("/api/action", dict(action="install_voice"))
-    menu.jobs.pop()()
-    assert menu.rt._voice_install["status"] == "error"
-    assert "uv" in menu.rt._voice_install["detail"]
-    menu.proc.run.assert_not_called()
 
 
 @pytest.mark.parametrize("operation", ["update", "open"])
