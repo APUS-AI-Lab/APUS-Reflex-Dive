@@ -26,19 +26,25 @@ from .pipeline import _annotate_keyframe, _encode_preview_jpg
 from .roulette import RouletteParams, RouletteSimulator
 from .video_io import AudioFrameFeatures, analyze_audio_track
 from .view_normalizer import DualEllipseGeometry, RouletteFrameTracker, ViewNormalizer
+from .vision_tracker import UniversalTrajectorySimulator
 
 # Extensible plugin registry for future built-in world-model scene simulators.
 SIMULATOR_PLUGINS: dict[str, type[WorldSimulator]] = {
     "roulette": RouletteSimulator,
+    "universal_2d": UniversalTrajectorySimulator,
 }
 
 
 def list_simulator_plugins() -> list[dict[str, str]]:
+    labels = {
+        "roulette": "European Roulette Trajectory Predictor",
+        "universal_2d": "Universal 2D Zero-Shot Trajectory Predictor (Scheme B)",
+    }
     return [
         {
             "id": key,
             "scene_id": cls.scene_id,
-            "name": "European Roulette Trajectory Predictor" if key == "roulette" else cls.scene_id,
+            "name": labels.get(key, cls.scene_id),
         }
         for key, cls in SIMULATOR_PLUGINS.items()
     ]
@@ -191,13 +197,18 @@ class LiveWindowPredictor:
                     if len(calib_buf) >= 16:
                         geom = self.normalizer.calibrate_from_window(calib_buf)
                         active_det = None
-                        if self.tracker_mode != "classic":
+                        use_vision = False
+                        if self.tracker_mode == "vision":
+                            use_vision = True
+                        elif self.tracker_mode != "classic":
                             active_det = (
                                 self.detector
                                 if (self.detector is not None and self.detector.available)
                                 else get_shared_coreml_detector(self.coreml_model_path)
                             )
-                        tracker = RouletteFrameTracker(geom, detector=active_det)
+                            if active_det is None and self.tracker_mode == "auto":
+                                use_vision = True
+                        tracker = RouletteFrameTracker(geom, detector=active_det, use_vision=use_vision)
                         with self._lock:
                             self._geometry = geom
                     now_m = time.monotonic()

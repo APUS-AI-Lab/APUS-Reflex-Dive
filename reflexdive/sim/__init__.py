@@ -21,6 +21,7 @@ from .live_watch import SIMULATOR_PLUGINS, LiveWindowPredictor, list_simulator_p
 from .pipeline import VideoPredictionPipeline
 from .roulette import EUROPEAN_WHEEL, RouletteParams, RouletteSimulator, pocket_color
 from .view_normalizer import DualEllipseGeometry, EllipseModel, RouletteFrameTracker, ViewNormalizer
+from .vision_tracker import UniversalTrajectorySimulator, VisionPatchTracker
 
 __all__ = [
     "CoreMLRouletteDetector",
@@ -39,8 +40,10 @@ __all__ = [
     "RouletteSimulator",
     "SIMULATOR_PLUGINS",
     "SimulatorSnapshot",
+    "UniversalTrajectorySimulator",
     "VideoPredictionPipeline",
     "ViewNormalizer",
+    "VisionPatchTracker",
     "WorldSimulator",
     "get_shared_coreml_detector",
     "list_simulator_plugins",

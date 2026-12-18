@@ -457,9 +457,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_sim.add_argument("--actual", help="Optional ground-truth landed pocket number for scoring/calibration")
     p_sim.add_argument(
         "--tracker",
-        choices=["auto", "coreml", "classic"],
+        choices=["auto", "vision", "coreml", "classic"],
         default="auto",
-        help="Ball+zero detector backend: auto (CoreML if installed, else classic), coreml, or classic",
+        help="Ball+zero tracker backend: auto (CoreML -> Scheme B Vision -> classic), vision, coreml, or classic",
     )
     p_sim.add_argument("--coreml-model", help="Optional path to CoreML .mlpackage / .mlmodelc detector")
     p_sim.add_argument(
@@ -484,9 +484,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_simlive.add_argument("--notify", action="store_true", help="Send macOS notification on countdown lock")
     p_simlive.add_argument(
         "--tracker",
-        choices=["auto", "coreml", "classic"],
+        choices=["auto", "vision", "coreml", "classic"],
         default="auto",
-        help="Ball+zero detector backend (auto/coreml/classic)",
+        help="Ball+zero tracker backend (auto/vision/coreml/classic)",
     )
     p_simlive.add_argument("--coreml-model", help="Optional path to CoreML .mlpackage / .mlmodelc detector")
     p_simlive.add_argument("--use-reflex", action="store_true", help="Enable APUS-Reflex pre-lock gate")

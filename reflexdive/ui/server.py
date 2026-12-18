@@ -1005,7 +1005,7 @@ class UIRuntime:
 
         use_reflex = bool(payload.get("use_reflex", False))
         tracker_mode = str(payload.get("tracker_mode") or "auto").strip().lower()
-        if tracker_mode not in ("auto", "coreml", "classic"):
+        if tracker_mode not in ("auto", "vision", "coreml", "classic"):
             tracker_mode = "auto"
         client = make_client(load_config()) if use_reflex else None
         pipe = VideoPredictionPipeline(
@@ -1087,7 +1087,7 @@ class UIRuntime:
         crop_box = (0.0, 0.0, 0.52, 1.0) if crop_mode == "left_half" else None
         use_reflex = bool(payload.get("use_reflex", False))
         tracker_mode = str(payload.get("tracker_mode") or "auto").strip().lower()
-        if tracker_mode not in ("auto", "coreml", "classic"):
+        if tracker_mode not in ("auto", "vision", "coreml", "classic"):
             tracker_mode = "auto"
         client = make_client(load_config()) if use_reflex else None
 

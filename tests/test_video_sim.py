@@ -401,3 +401,67 @@ def test_coreml_hybrid_tracker_rejects_static_glare_and_preserves_causal_lock():
     assert rep.locked_prediction is not None
     assert rep.locked_prediction.fit_rmse_rad < 0.08
     assert rep.actual_lead_s is not None and rep.actual_lead_s >= 1.0
+
+
+def test_scheme_b_vision_coords_caption_mask_and_universal_2d_simulator():
+    import numpy as np
+
+    from reflexdive.sim.base import FrameObservation
+    from reflexdive.sim.vision_tracker import (
+        UniversalTrajectorySimulator,
+        compute_caption_hud_exclusion_mask,
+        top_left_box_to_vision_rect,
+        vision_rect_to_top_left_box,
+    )
+
+    # 1. Exact Vision bottom-left <-> top-left roundtrip
+    vx, vy, vw, vh = top_left_box_to_vision_rect(320.0, 90.0, 28.0, 24.0, 640, 360)
+    cx, cy, bw, bh = vision_rect_to_top_left_box(vx, vy, vw, vh, 640, 360)
+    assert cx == pytest.approx(320.0, abs=0.5)
+    assert cy == pytest.approx(90.0, abs=0.5)
+    assert bw == pytest.approx(28.0, abs=0.5)
+    assert bh == pytest.approx(24.0, abs=0.5)
+
+    # 2. YouTube closed-caption bar exclusion mask suppresses lower subtitle strip without masking wheel center
+    rgb = np.full((120, 200, 3), 80.0, dtype=np.float32)
+    # Draw simulated dark caption box with bright white text in lower 20%
+    rgb[95:108, 25:165, :] = 18.0
+    rgb[99:103, 40:150:6, :] = 240.0
+    luma = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    safe = compute_caption_hud_exclusion_mask(rgb, luma)
+    assert safe is not None
+    assert bool(safe[50, 100]) is True  # wheel center stays unmasked
+    assert bool(safe[101, 70]) is False  # caption strip masked out
+
+    # 3. Cross-domain UniversalTrajectorySimulator fits 2D parabolic motion and locks onto target zone
+    sim = UniversalTrajectorySimulator(horizon_s=1.0, width=600, height=300)
+    for i in range(18):
+        t = i * 0.1
+        # Parabolic arc moving smoothly toward BOT-RIGHT
+        x = 60.0 + 210.0 * t
+        y = 40.0 + 40.0 * t + 35.0 * t * t
+        snap = sim.step(FrameObservation(t=t, frame_index=i, ball_xy=(x, y), ball_confidence=0.9))
+    assert sim.locked_snapshot() is not None
+    assert snap.converged is True
+    assert snap.locked is True
+    assert snap.top5[0].outcome_id in ("BOT-RIGHT", "MID-RIGHT", "BOT-CENTER")
+
+
+def test_pipeline_exposes_dashed_trajectory_arc_pre_lock_diagnostics_and_scheme_b_backend():
+    decoded, truth = generate_synthetic_spin(angle_preset="overhead_90", seed=88, bounce_std_override=0.5)
+    params = RouletteParams(bounce_std_pockets=0.5, lock_lead_s=4.0, mc_rollouts=200)
+    pipe = VideoPredictionPipeline(simulator=RouletteSimulator(params), tracker_mode="vision")
+    rep, _ = pipe.run_decoded(
+        decoded, actual_outcome_hint=str(truth.actual_pocket), actual_drop_t_hint=truth.true_drop_t
+    )
+    assert rep.locked_prediction is not None
+    # Verify real physics trajectory arc & drop marker are populated for UI dashed rendering
+    locked_snaps = [s for s in rep.timeline if s.locked]
+    assert locked_snaps
+    assert len(locked_snaps[0].predicted_path_angles) >= 8
+    assert locked_snaps[0].predicted_drop_angle_rad is not None
+    assert locked_snaps[0].converged is True
+    assert locked_snaps[0].tracker_backend in ("vision_zero_shot", "classic")
+    # Early frames before convergence must NOT falsely claim converged
+    assert rep.timeline[0].converged is False
+    assert rep.timeline[0].lock_block_reason != ""

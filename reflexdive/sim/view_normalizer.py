@@ -23,6 +23,7 @@ from PIL import Image
 from .base import FrameObservation
 from .coreml_detector import DetectedBox, FrameDetections, RouletteObjectDetector
 from .video_io import AudioFrameFeatures
+from .vision_tracker import VisionPatchTracker, compute_caption_hud_exclusion_mask
 
 try:
     import numpy as _np
@@ -452,12 +453,16 @@ class RouletteFrameTracker:
         *,
         work_width: int = 220,
         detector: RouletteObjectDetector | None = None,
+        use_vision: bool = False,
         conf_threshold: float = 0.16,
     ):
         self.geometry = geometry
         self.work_width = work_width
         self.detector = detector
+        self.use_vision = bool(use_vision)
         self.conf_threshold = conf_threshold
+        self._vision_ball = VisionPatchTracker(accurate=True, max_edge=480) if self.use_vision else None
+        self._vision_zero = VisionPatchTracker(accurate=False, max_edge=480) if self.use_vision else None
         self._bg_luma: Any = None
         self._prev_rgb: Any = None
         self._diff_hist: list[float] = []
@@ -485,6 +490,10 @@ class RouletteFrameTracker:
         self._coreml_zero_arc_pts.clear()
         self._coreml_outer_refined = False
         self._coreml_inner_refined = False
+        if self._vision_ball is not None:
+            self._vision_ball.reset()
+        if self._vision_zero is not None:
+            self._vision_zero.reset()
 
     def _compute_wheel_roi(self, w: int, h: int) -> tuple[float, float, float, float] | None:
         """Compute tight square-ish wheel ROI so small browser-window wheels keep full 512px resolution."""
@@ -790,6 +799,7 @@ class RouletteFrameTracker:
             geom_confidence=self.geometry.confidence,
             ball_xy=best_ball_xy,
             rotor_zero_xy=rotor_xy,
+            tracker_backend="coreml_ane",
         )
 
     def _ensure_polar_grids(self, w: int, h: int, tw: int, th: int) -> tuple[Any, Any, Any, Any, Any, Any]:
@@ -846,9 +856,242 @@ class RouletteFrameTracker:
 
         if self.detector is not None and self.detector.available:
             return self._observe_coreml(t, frame_index, image, w, h, tw, th, rgb, scene_cut, audio)
+        if (
+            self.use_vision
+            and self._vision_ball is not None
+            and self._vision_ball.available
+            and _np is not None
+            and isinstance(rgb, _np.ndarray)
+        ):
+            return self._observe_vision_hybrid(t, frame_index, image, w, h, tw, th, rgb, scene_cut, audio)
         if _np is not None and isinstance(rgb, _np.ndarray):
             return self._observe_numpy(t, frame_index, w, h, tw, th, rgb, scene_cut, audio)
         return self._observe_pure_python(t, frame_index, w, h, tw, th, rgb, scene_cut, audio)
+
+    def _observe_vision_hybrid(
+        self,
+        t: float,
+        frame_index: int,
+        image: Image.Image,
+        w: int,
+        h: int,
+        tw: int,
+        th: int,
+        rgb: Any,
+        scene_cut: bool,
+        audio: AudioFrameFeatures | None,
+    ) -> FrameObservation:
+        """Scheme B: Zero-shot native Apple Vision VNTrackObjectRequest + caption-safe kinematic re-anchoring."""
+        assert self._vision_ball is not None and self._vision_zero is not None
+        np = _np
+        luma = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+
+        if self._bg_luma is None or self._bg_luma.shape != luma.shape or scene_cut:
+            self._bg_luma = luma.copy()
+            self._vision_ball.reset()
+            self._vision_zero.reset()
+            return FrameObservation(
+                t=t,
+                frame_index=frame_index,
+                audio_rms=audio.rms if audio else 0.0,
+                audio_hf_ratio=audio.hf_ratio if audio else 0.0,
+                audio_impulse=audio.impulse if audio else 0.0,
+                audio_cadence_hz=audio.cadence_hz if audio else 0.0,
+                scene_cut=scene_cut,
+                geom_confidence=self.geometry.confidence,
+                tracker_backend="vision_zero_shot",
+            )
+
+        px, py, rn_o, th_o, rn_i, th_i = self._ensure_polar_grids(w, h, tw, th)
+        diff_pos = luma - self._bg_luma
+        sat = np.max(rgb, axis=2) - np.min(rgb, axis=2)
+        safe_hud = compute_caption_hud_exclusion_mask(rgb, luma)
+        outer = self.geometry.outer_track
+        inner = self.geometry.inner_rotor
+        sx_inv = tw / float(max(1, w))
+        sy_inv = th / float(max(1, h))
+
+        pred_ball_theta: float | None = None
+        if (
+            self._last_ball_theta is not None
+            and self._last_ball_t is not None
+            and self._ball_omega_est is not None
+            and (t - self._last_ball_t) < 0.45
+        ):
+            pred_ball_theta = wrap_angle(
+                self._last_ball_theta + self._ball_omega_est * max(0.0, t - self._last_ball_t)
+            )
+
+        # 1. Advance Apple Vision zero-shot ball tracker if currently anchored
+        ball_angle: float | None = None
+        ball_r: float | None = None
+        ball_conf = 0.0
+        best_ball_xy: tuple[float, float] | None = None
+        vision_ball_accepted = False
+        box_sz = max(18.0, min(outer.rx, outer.ry) * 0.14)
+
+        if self._vision_ball.active:
+            vbox = self._vision_ball.update(image)
+            if vbox is not None:
+                self.last_inference_ms = vbox.latency_ms
+                v_th, v_rn = outer.image_to_polar(vbox.cx, vbox.cy)
+                gx = max(0, min(tw - 1, int(vbox.cx * sx_inv)))
+                gy = max(0, min(th - 1, int(vbox.cy * sy_inv)))
+                ry0, ry1 = max(0, gy - 4), min(th, gy + 5)
+                rx0, rx1 = max(0, gx - 4), min(tw, gx + 5)
+                sub_d = diff_pos[ry0:ry1, rx0:rx1]
+                sub_l = luma[ry0:ry1, rx0:rx1]
+                sub_s = sat[ry0:ry1, rx0:rx1]
+                local_fg = (sub_d > 18.0) & (sub_l > 138.0) & (sub_s < 90.0)
+                in_hud = safe_hud is not None and not bool(safe_hud[gy, gx])
+                kin_ok = pred_ball_theta is None or abs(angle_diff(v_th, pred_ball_theta)) < 1.35
+                # Snap to exact instantaneous sub-pixel foreground centroid inside Vision's gated ROI
+                # (eliminates correlation-filter lag on fast-spinning balls while keeping Vision's anti-glare gate!)
+                if 0.56 <= v_rn <= 1.16 and not in_hud and kin_ok and bool(np.any(local_fg)):
+                    sub_w = sub_d[local_fg] * (sub_l[local_fg] / 255.0)
+                    sub_px = px[ry0:ry1, rx0:rx1][local_fg]
+                    sub_py = py[ry0:ry1, rx0:rx1][local_fg]
+                    bx_ref = float(np.sum(sub_px * sub_w) / np.sum(sub_w))
+                    by_ref = float(np.sum(sub_py * sub_w) / np.sum(sub_w))
+                    ball_angle, ball_r = outer.image_to_polar(bx_ref, by_ref)
+                    best_ball_xy = (round(bx_ref, 1), round(by_ref, 1))
+                    ball_conf = min(1.0, max(0.50, vbox.confidence))
+                    vision_ball_accepted = True
+                else:
+                    self._vision_ball.reset()
+
+        if not vision_ball_accepted:
+            ball_mask = (rn_o >= 0.60) & (rn_o <= 1.15) & (diff_pos > 22.0) & (luma > 145.0) & (sat < 85.0)
+            if safe_hud is not None:
+                ball_mask = ball_mask & safe_hud
+            if bool(np.any(ball_mask)):
+                ann_w = np.where((rn_o[ball_mask] >= 0.82) & (rn_o[ball_mask] <= 1.09), 1.35, 0.72)
+                scores = (
+                    diff_pos[ball_mask]
+                    * (luma[ball_mask] / 255.0)
+                    * ann_w
+                    * (1.0 - sat[ball_mask] / 180.0)
+                )
+                b_th = th_o[ball_mask]
+                if pred_ball_theta is not None:
+                    d_ang = np.abs(((b_th - pred_ball_theta + math.pi) % TWO_PI) - math.pi)
+                    scores = scores * np.where(d_ang < 1.25, 1.4 - 0.25 * d_ang, 0.65)
+                peak_i = int(np.argmax(scores))
+                best_score = float(scores[peak_i])
+                if best_score > 20.0:
+                    bx_arr = px[ball_mask]
+                    by_arr = py[ball_mask]
+                    pkx, pky = float(bx_arr[peak_i]), float(by_arr[peak_i])
+                    near = np.hypot(bx_arr - pkx, by_arr - pky) <= max(outer.rx, outer.ry) * 0.085
+                    w_n = scores[near]
+                    bx = float(np.sum(bx_arr[near] * w_n) / np.sum(w_n))
+                    by = float(np.sum(by_arr[near] * w_n) / np.sum(w_n))
+                    ball_angle, ball_r = outer.image_to_polar(bx, by)
+                    best_ball_xy = (round(bx, 1), round(by, 1))
+                    ball_conf = min(1.0, best_score / 95.0)
+                    self._vision_ball.seed(image, bx, by, box_sz, box_sz)
+
+        if ball_angle is not None:
+            if self._last_ball_theta is not None and self._last_ball_t is not None:
+                dt = t - self._last_ball_t
+                if 0.005 < dt < 0.35:
+                    inst = angle_diff(ball_angle, self._last_ball_theta) / dt
+                    if abs(inst) < 30.0:
+                        self._ball_omega_est = (
+                            inst
+                            if self._ball_omega_est is None
+                            else 0.65 * self._ball_omega_est + 0.35 * inst
+                        )
+            self._last_ball_theta = ball_angle
+            self._last_ball_t = t
+
+        # 2. Rotor green `0` pocket via Apple Vision zero-shot tracker + green-excess verification
+        g_ch = rgb[:, :, 1]
+        g_excess = g_ch - np.maximum(rgb[:, :, 0], rgb[:, :, 2])
+        rotor_angle: float | None = None
+        rotor_conf = 0.0
+        rotor_xy: tuple[float, float] | None = None
+        vision_zero_ok = False
+        z_sz = max(22.0, min(inner.rx, inner.ry) * 0.22)
+
+        if self._vision_zero.active:
+            zbox = self._vision_zero.update(image)
+            if zbox is not None:
+                z_th, z_rn = inner.image_to_polar(zbox.cx, zbox.cy)
+                gx = max(0, min(tw - 1, int(zbox.cx * sx_inv)))
+                gy = max(0, min(th - 1, int(zbox.cy * sy_inv)))
+                ry0, ry1 = max(0, gy - 5), min(th, gy + 6)
+                rx0, rx1 = max(0, gx - 5), min(tw, gx + 6)
+                sub_g = g_excess[ry0:ry1, rx0:rx1]
+                sub_gch = g_ch[ry0:ry1, rx0:rx1]
+                sub_gm = (sub_gch > 68.0) & (sub_g > 20.0)
+                if 0.50 <= z_rn <= 1.12 and bool(np.any(sub_gm)):
+                    gw_s = sub_g[sub_gm] ** 2
+                    w_s = float(np.sum(gw_s))
+                    zx_ref = float(np.sum(px[ry0:ry1, rx0:rx1][sub_gm] * gw_s) / w_s)
+                    zy_ref = float(np.sum(py[ry0:ry1, rx0:rx1][sub_gm] * gw_s) / w_s)
+                    rotor_angle, _ = inner.image_to_polar(zx_ref, zy_ref)
+                    rotor_conf = min(1.0, max(0.55, zbox.confidence))
+                    rotor_xy = (round(zx_ref, 1), round(zy_ref, 1))
+                    vision_zero_ok = True
+                else:
+                    self._vision_zero.reset()
+
+        if not vision_zero_ok:
+            green_mask = (rn_i >= 0.56) & (rn_i <= 1.06) & (g_ch > 70.0) & (g_excess > 22.0)
+            if safe_hud is not None:
+                green_mask = green_mask & safe_hud
+            if bool(np.any(green_mask)):
+                ge = g_excess[green_mask]
+                gw = ge * ge
+                w_sum = float(np.sum(gw))
+                if w_sum > 0.0:
+                    g_th = th_i[green_mask]
+                    g_cos = float(np.sum(gw * np.cos(g_th)))
+                    g_sin = float(np.sum(gw * np.sin(g_th)))
+                    resultant = math.hypot(g_cos, g_sin) / w_sum
+                    if resultant > 0.35:
+                        rotor_angle = wrap_angle(math.atan2(g_sin, g_cos))
+                        rotor_conf = min(1.0, resultant * min(1.0, float(np.max(ge)) / 60.0))
+                        rx_c = float(np.sum(gw * px[green_mask]) / w_sum)
+                        ry_c = float(np.sum(gw * py[green_mask]) / w_sum)
+                        rotor_xy = (round(rx_c, 1), round(ry_c, 1))
+                        self._vision_zero.seed(image, rx_c, ry_c, z_sz, z_sz)
+
+        if rotor_angle is not None:
+            if self._last_rotor_theta is not None and self._last_rotor_t is not None:
+                dt = t - self._last_rotor_t
+                if 0.005 < dt < 0.5:
+                    inst_r = angle_diff(rotor_angle, self._last_rotor_theta) / dt
+                    if abs(inst_r) < 10.0:
+                        self._rotor_omega_est = (
+                            inst_r
+                            if self._rotor_omega_est is None
+                            else 0.75 * self._rotor_omega_est + 0.25 * inst_r
+                        )
+            self._last_rotor_theta = rotor_angle
+            self._last_rotor_t = t
+
+        self._bg_luma = 0.92 * self._bg_luma + 0.08 * luma
+
+        return FrameObservation(
+            t=t,
+            frame_index=frame_index,
+            ball_angle=ball_angle,
+            ball_radius_norm=ball_r,
+            ball_confidence=round(ball_conf, 3),
+            rotor_angle=rotor_angle,
+            rotor_confidence=round(rotor_conf, 3),
+            audio_rms=audio.rms if audio else 0.0,
+            audio_hf_ratio=audio.hf_ratio if audio else 0.0,
+            audio_impulse=audio.impulse if audio else 0.0,
+            audio_cadence_hz=audio.cadence_hz if audio else 0.0,
+            scene_cut=scene_cut,
+            geom_confidence=self.geometry.confidence,
+            ball_xy=best_ball_xy,
+            rotor_zero_xy=rotor_xy,
+            tracker_backend="vision_zero_shot",
+        )
 
     def _observe_numpy(
         self,
@@ -894,8 +1137,11 @@ class RouletteFrameTracker:
                 self._last_ball_theta + self._ball_omega_est * max(0.0, t - self._last_ball_t)
             )
 
-        # 1. Ball detection: prioritize outer track annulus outside inner rotor, allowing inward drop zone
+        # 1. Ball detection: prioritize outer track annulus outside inner rotor, masking YouTube captions/HUD
+        safe_hud = compute_caption_hud_exclusion_mask(rgb, luma)
         ball_mask = (rn_o >= 0.60) & (rn_o <= 1.15) & (diff_pos > 22.0) & (luma > 145.0) & (sat < 85.0)
+        if safe_hud is not None:
+            ball_mask = ball_mask & safe_hud
         ball_angle: float | None = None
         ball_r: float | None = None
         ball_conf = 0.0

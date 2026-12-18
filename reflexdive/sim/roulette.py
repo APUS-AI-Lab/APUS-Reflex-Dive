@@ -744,6 +744,36 @@ class RouletteSimulator(WorldSimulator):
             self._fit_ball(obs.t)
 
         # If already locked, keep locked outcome frozen & only update live telemetry display!
+        def _compute_visual_trajectory(
+            t_cur: float, v_cur: float, t_to_drop: float | None
+        ) -> tuple[float | None, float | None, float | None, tuple[float, ...]]:
+            b_ang = obs.ball_angle
+            if b_ang is None and len(self._ball_pts) >= 2:
+                dt_c = max(0.0, t_cur - self._t_ref)
+                tr_c, _ = ball_travel_and_speed(self._fitted_v0, self._fitted_c0, self._fitted_c1, dt_c)
+                b_ang = wrap_angle(self._fitted_theta_b0 + self._ball_sign * tr_c)
+            r_ang = obs.rotor_angle
+            if r_ang is None and len(self._rotor_pts) >= 2:
+                r_ang = wrap_angle(self._fitted_theta_r0 + self._fitted_omega_r * max(0.0, t_cur - self._t_ref))
+            drop_ang: float | None = None
+            path: list[float] = []
+            if (
+                b_ang is not None
+                and t_to_drop is not None
+                and t_to_drop > 0.05
+                and v_cur > self.params.omega_drop * 0.7
+                and len(self._ball_pts) >= 6
+            ):
+                horizon = min(t_to_drop, 4.5)
+                steps = 14
+                for k in range(steps + 1):
+                    dt_k = horizon * (k / float(steps))
+                    tr_k, _ = ball_travel_and_speed(v_cur, self._fitted_c0, self._fitted_c1, dt_k)
+                    path.append(wrap_angle(b_ang + self._ball_sign * tr_k))
+                full_tr, _ = ball_travel_and_speed(v_cur, self._fitted_c0, self._fitted_c1, t_to_drop)
+                drop_ang = wrap_angle(b_ang + self._ball_sign * full_tr)
+            return b_ang, r_ang, drop_ang, tuple(path)
+
         if self._locked is not None:
             dt_now = max(0.0, obs.t - self._t_ref)
             _, v_now = ball_travel_and_speed(self._fitted_v0, self._fitted_c0, self._fitted_c1, dt_now)
@@ -757,6 +787,7 @@ class RouletteSimulator(WorldSimulator):
                 if self._settled
                 else ("dropping" if self._drop_detected_t is not None else "locked")
             )
+            b_ang_v, r_ang_v, drop_ang_v, path_v = _compute_visual_trajectory(obs.t, v_now, t_rem)
             return SimulatorSnapshot(
                 t=obs.t,
                 frame_index=obs.frame_index,
@@ -779,7 +810,17 @@ class RouletteSimulator(WorldSimulator):
                 audio_rms=obs.audio_rms,
                 audio_impulse=obs.audio_impulse,
                 scene_cut=obs.scene_cut,
-                note=f"Locked {self._locked.lead_seconds:.1f}s before drop -> {self._locked.primary_outcome.label}",
+                note=f"已提前 {self._locked.lead_seconds:.1f}s 锁定 -> 主选 {self._locked.primary_outcome.label}",
+                ball_angle_rad=b_ang_v,
+                ball_radius_norm=obs.ball_radius_norm,
+                rotor_angle_rad=r_ang_v,
+                predicted_drop_angle_rad=drop_ang_v,
+                predicted_landing_angle_rad=self._last_pred_landing_angle,
+                predicted_path_angles=path_v,
+                pre_lock_alert=False,
+                converged=True,
+                lock_block_reason="",
+                tracker_backend=obs.tracker_backend,
             )
 
         # Evaluate lock readiness strictly causally before choosing MC cadence
@@ -807,22 +848,69 @@ class RouletteSimulator(WorldSimulator):
 
         top5, sec3, sec3_p, sec5, sec5_p = self._rank_outcomes_and_sectors(probs)
         n_obs = len(self._ball_pts)
+        n_rot = len(self._rotor_pts)
         obs_span = (self._ball_pts[-1][0] - self._ball_pts[0][0]) if n_obs >= 2 else 0.0
+        min_span = 0.75 if self._had_scene_cut else 1.55
+        max_p = top5[0].probability if top5 else 0.0
+        converged = bool(n_obs >= 6 and n_rot >= 4 and max_p > 0.036 and t_rem is not None)
+
+        # Honest progress bar: factors in ball pts, rotor pts, time span, AND RMSE quality
+        rmse_quality = (
+            1.0
+            if self._fitted_ball_rmse <= self.params.max_fit_rmse_rad
+            else max(0.35, self.params.max_fit_rmse_rad / max(self.params.max_fit_rmse_rad, self._fitted_ball_rmse))
+        )
         progress = min(
-            99.0,
+            96.0,
             100.0
             * min(1.0, n_obs / float(max(6, self.params.min_observations)))
-            * min(1.0, max(0.15, obs_span / 0.85)),
+            * min(1.0, n_rot / 6.0)
+            * min(1.0, max(0.15, obs_span / min_span))
+            * rmse_quality,
         )
 
-        note = "Waiting for ball launch"
+        # Human-readable diagnostic explaining why prediction is not yet locked
+        block_reason = ""
+        if obs.scene_cut:
+            block_reason = "检测到切镜，正在重新标定椭圆"
+        elif n_obs < self.params.min_observations:
+            block_reason = f"采集球迹点中 ({n_obs}/{self.params.min_observations})"
+        elif n_rot < 6:
+            block_reason = f"采集绿色 0 格基准中 ({n_rot}/6)"
+        elif obs_span < min_span:
+            block_reason = f"累积稳定测速时长中 ({obs_span:.1f}s/{min_span:.1f}s)"
+        elif self._fitted_ball_rmse > self.params.max_fit_rmse_rad:
+            block_reason = (
+                f"拟合残差偏高 (RMSE {self._fitted_ball_rmse:.2f} > {self.params.max_fit_rmse_rad:.2f})，"
+                "请关闭视频字幕/浮窗遮挡或点击4点标定"
+            )
+        elif t_rem is None or v_now <= self.params.omega_drop:
+            block_reason = "等待下一局发球（球速低于落槽阈值）"
+        elif t_rem > self.params.lock_lead_s:
+            block_reason = f"轨迹收敛良好 · 约 {t_rem - self.params.lock_lead_s:.1f}s 后进入提前锁定窗口"
+        elif reflex_lock_prob is not None and reflex_lock_prob < 0.45:
+            block_reason = f"APUS-Reflex 视觉门控暂缓锁定 (p={reflex_lock_prob:.2f})"
+
+        pre_lock_alert = bool(
+            converged
+            and self._locked is None
+            and self._drop_detected_t is None
+            and self._fitted_ball_rmse <= self.params.max_fit_rmse_rad
+            and t_rem is not None
+            and self.params.lock_lead_s < t_rem <= self.params.lock_lead_s + 2.5
+        )
+
+        note = block_reason or "等待发球启动"
         phase = "waiting"
         if obs.scene_cut:
             phase = "recalibrating"
-            note = "Camera angle changed — re-calibrating dual-ellipse projection"
+            note = "检测到镜头切换 — 自动重标定双椭圆"
+        elif pre_lock_alert and t_rem is not None:
+            phase = "pre_lock"
+            note = f"即将提前 {self.params.lock_lead_s:.1f}s 锁定（当前距落槽 {t_rem:.1f}s）"
         elif n_obs >= 2:
             phase = "measuring"
-            note = f"Fitting trajectory ({n_obs} pts, RMSE={self._fitted_ball_rmse:.3f} rad)"
+            note = f"轨迹拟合中 ({n_obs} 点, RMSE={self._fitted_ball_rmse:.3f} rad)"
 
         if lock_ready and t_rem is not None:
             self._locked = LockSnapshot(
@@ -843,10 +931,15 @@ class RouletteSimulator(WorldSimulator):
             )
             phase = "locked"
             progress = 100.0
-            note = f"LOCKED {t_rem:.1f}s before drop -> {top5[0].label}"
+            pre_lock_alert = False
+            converged = True
+            block_reason = ""
+            note = f"已提前 {t_rem:.1f}s 锁定 -> 主选 {top5[0].label}"
         elif self._drop_detected_t is not None:
             phase = "settled" if self._settled else "dropping"
-            note = "Ball left outer track"
+            note = "球已离开外轨落槽"
+
+        b_ang_v, r_ang_v, drop_ang_v, path_v = _compute_visual_trajectory(obs.t, v_now, t_rem)
 
         return SimulatorSnapshot(
             t=obs.t,
@@ -871,6 +964,16 @@ class RouletteSimulator(WorldSimulator):
             audio_impulse=obs.audio_impulse,
             scene_cut=obs.scene_cut,
             note=note,
+            ball_angle_rad=b_ang_v,
+            ball_radius_norm=obs.ball_radius_norm,
+            rotor_angle_rad=r_ang_v,
+            predicted_drop_angle_rad=drop_ang_v,
+            predicted_landing_angle_rad=self._last_pred_landing_angle,
+            predicted_path_angles=path_v,
+            pre_lock_alert=pre_lock_alert,
+            converged=converged,
+            lock_block_reason=block_reason,
+            tracker_backend=obs.tracker_backend,
         )
 
     def calibrate_from_outcome(self, actual_outcome: str) -> dict[str, float]:
