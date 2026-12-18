@@ -20,6 +20,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -80,6 +81,10 @@ class UIRuntime:
 
     def __init__(self, *, auth_token: str | None = None):
         self.auth_token = auth_token
+        path = config_path()
+        self._tour_installation_id = os.environ.get("REFLEXDIVE_MACOS_INSTALLATION_ID") or None
+        suffix = "macos-tour-on-launch" if self._tour_installation_id else "tour-on-launch"
+        self._tour_preference_path = path.with_name(f"{path.name}.{suffix}")
         self.tasks = TaskController(
             self._execute_task,
             lambda: list_windows(include_untitled=True),
@@ -372,6 +377,30 @@ class UIRuntime:
             "current_task": self.tasks.snapshot(),
             "events": events,
         }
+
+    def get_tour_preference(self) -> bool | None:
+        try:
+            value = self._tour_preference_path.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return True if self._tour_installation_id else None
+        if self._tour_installation_id:
+            installation_id, _, value = value.partition("\n")
+            return installation_id != self._tour_installation_id or value != "false"
+        return {"true": True, "false": False}.get(value)
+
+    def save_tour_preference(self, show_on_launch: bool) -> None:
+        path = self._tour_preference_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            try:
+                if self._tour_installation_id:
+                    tmp.write(f"{self._tour_installation_id}\n")
+                tmp.write("true\n" if show_on_launch else "false\n")
+                tmp.close()
+                tmp_path.replace(path)
+            finally:
+                tmp_path.unlink(missing_ok=True)
 
     def get_recipes(self) -> list[dict[str, Any]]:
         return [r.to_dict() for r in list_community_recipes()]
@@ -1018,6 +1047,15 @@ def create_ui_server(
                 except KeyError:
                     self._send_json(404, {"error": "Unknown task"})
                 return
+            if path == "/api/tour-preference":
+                if not self._authorized(qtok):
+                    self._send_json(401, {"error": "Unauthorized"})
+                    return
+                try:
+                    self._send_json(200, {"show_on_launch": runtime.get_tour_preference()})
+                except (OSError, UnicodeError):
+                    self._send_json(500, {"error": "Could not read the tour preference"})
+                return
             if path == "/api/status":
                 if not self._authorized(qtok):
                     self._send_json(401, {"error": "Unauthorized"})
@@ -1064,6 +1102,13 @@ def create_ui_server(
                     self._send_json(200, runtime.tasks.control(tid, command, body))
                 elif parts.path == "/api/config":
                     self._send_json(200, runtime.update_config(body))
+                elif parts.path == "/api/tour-preference":
+                    show_on_launch = body.get("show_on_launch")
+                    if not isinstance(show_on_launch, bool):
+                        self._send_json(400, {"error": "Expected a boolean for show_on_launch"})
+                        return
+                    runtime.save_tour_preference(show_on_launch)
+                    self._send_json(200, {"show_on_launch": show_on_launch})
                 elif parts.path == "/api/test":
                     self._send_json(200, runtime.test_engine(str(body.get("target") or "remote")))
                 elif parts.path == "/api/action":

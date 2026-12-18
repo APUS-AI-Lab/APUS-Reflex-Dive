@@ -4,6 +4,7 @@
 // - Zero Electron bloat; authenticates loopback UI backend with per-launch random token
 
 import AppKit
+import Darwin
 import Foundation
 import WebKit
 
@@ -59,7 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     func startBackend(using python: String) {
-        let env = bundledPythonEnvironment(source: resDirPath, pythonPath: python)
+        var env = bundledPythonEnvironment(source: resDirPath, pythonPath: python)
+        env["REFLEXDIVE_MACOS_INSTALLATION_ID"] = bundleInstallationID()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: python)
         proc.arguments = [
@@ -360,6 +362,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         stopBackend()
     }
+}
+
+func bundleInstallationID() -> String {
+    let bundleURL = Bundle.main.bundleURL.resolvingSymlinksInPath()
+    var info = stat()
+    guard lstat(bundleURL.path, &info) == 0 else {
+        return UUID().uuidString
+    }
+    // A new copy has a different file identity even when the version and creation date are preserved.
+    let birth = info.st_birthtimespec
+    return "\(info.st_ino)-\(birth.tv_sec)-\(birth.tv_nsec)"
 }
 
 // Finder supplies a minimal PATH. Discover and run CLIs with the same search
