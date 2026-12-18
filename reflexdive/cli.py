@@ -456,6 +456,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_sim.add_argument("--lock-lead", type=float, default=4.0, help="Target countdown lead window (seconds)")
     p_sim.add_argument("--actual", help="Optional ground-truth landed pocket number for scoring/calibration")
     p_sim.add_argument(
+        "--tracker",
+        choices=["auto", "coreml", "classic"],
+        default="auto",
+        help="Ball+zero detector backend: auto (CoreML if installed, else classic), coreml, or classic",
+    )
+    p_sim.add_argument("--coreml-model", help="Optional path to CoreML .mlpackage / .mlmodelc detector")
+    p_sim.add_argument(
         "--use-reflex", action="store_true", help="Enable APUS-Reflex pre-lock gate & settled reader"
     )
     p_sim.add_argument(
@@ -475,6 +482,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_simlive.add_argument("--lock-lead", type=float, default=4.0, help="Countdown lead window in seconds")
     p_simlive.add_argument("--no-audio", action="store_true", help="Disable live window audio capture")
     p_simlive.add_argument("--notify", action="store_true", help="Send macOS notification on countdown lock")
+    p_simlive.add_argument(
+        "--tracker",
+        choices=["auto", "coreml", "classic"],
+        default="auto",
+        help="Ball+zero detector backend (auto/coreml/classic)",
+    )
+    p_simlive.add_argument("--coreml-model", help="Optional path to CoreML .mlpackage / .mlmodelc detector")
     p_simlive.add_argument("--use-reflex", action="store_true", help="Enable APUS-Reflex pre-lock gate")
 
     # 8. Community YAML Recipes (`rdive recipe list|show|import|run`)
@@ -750,6 +764,8 @@ def main(argv: list[str] | None = None) -> int:
                 simulator=RouletteSimulator(params),
                 reflex_client=client if args.use_reflex else None,
                 use_reflex=bool(args.use_reflex),
+                tracker_mode=args.tracker,
+                coreml_model_path=args.coreml_model,
             )
             crop_box = None
             if args.crop:
@@ -840,6 +856,8 @@ def main(argv: list[str] | None = None) -> int:
                 fps=args.fps,
                 capture_audio=not args.no_audio,
                 notify_on_lock=bool(args.notify),
+                tracker_mode=args.tracker,
+                coreml_model_path=args.coreml_model,
             )
             print(f"[sim-live] Watching {target.display_label} at {args.fps}fps (Ctrl+C to stop)...")
             live.start()

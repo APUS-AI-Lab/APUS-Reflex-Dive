@@ -21,6 +21,7 @@ from ..mac.overlay import notify_macos
 from ..mac.stream import WindowStream
 from ..types import WindowInfo
 from .base import FrameObservation, LockSnapshot, SimulatorSnapshot, WorldSimulator
+from .coreml_detector import RouletteObjectDetector, get_shared_coreml_detector
 from .pipeline import _annotate_keyframe, _encode_preview_jpg
 from .roulette import RouletteParams, RouletteSimulator
 from .video_io import AudioFrameFeatures, analyze_audio_track
@@ -59,6 +60,9 @@ class LiveWindowPredictor:
         capture_audio: bool = True,
         crop_box: tuple[float, float, float, float] | None = None,
         notify_on_lock: bool = False,
+        tracker_mode: str = "auto",
+        detector: RouletteObjectDetector | None = None,
+        coreml_model_path: str | None = None,
         frame_source: Callable[[], tuple[float, Image.Image, bytes, int] | None] | None = None,
     ):
         if plugin_id not in SIMULATOR_PLUGINS:
@@ -76,6 +80,9 @@ class LiveWindowPredictor:
         self.capture_audio = bool(capture_audio)
         self.crop_box = crop_box
         self.notify_on_lock = notify_on_lock
+        self.tracker_mode = tracker_mode.strip().lower()
+        self.detector = detector
+        self.coreml_model_path = coreml_model_path
         self._frame_source = frame_source
 
         self._lock = threading.Lock()
@@ -183,7 +190,14 @@ class LiveWindowPredictor:
                     calib_buf.append(img)
                     if len(calib_buf) >= 16:
                         geom = self.normalizer.calibrate_from_window(calib_buf)
-                        tracker = RouletteFrameTracker(geom)
+                        active_det = None
+                        if self.tracker_mode != "classic":
+                            active_det = (
+                                self.detector
+                                if (self.detector is not None and self.detector.available)
+                                else get_shared_coreml_detector(self.coreml_model_path)
+                            )
+                        tracker = RouletteFrameTracker(geom, detector=active_det)
                         with self._lock:
                             self._geometry = geom
                     now_m = time.monotonic()
@@ -208,6 +222,7 @@ class LiveWindowPredictor:
                     continue
 
                 obs: FrameObservation = tracker.observe_frame(t_rel, frame_idx, img, audio=afeat)
+                geom = tracker.geometry
                 if obs.scene_cut:
                     recal_active = True
                     recal_buf = [img]

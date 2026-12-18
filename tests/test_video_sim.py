@@ -306,3 +306,98 @@ def test_reflex_client_sends_custom_user_agent_and_supports_loop_and_video_field
     assert payload["videos"] == ["data:video/mp4;base64,AAAA"]
     assert payload["passes"] == 2
     assert payload["tau_loop"] == pytest.approx(0.6)
+
+
+def test_coreml_letterbox_and_vision_coordinate_inverse_projection():
+    from reflexdive.sim.coreml_detector import prepare_square_letterbox_crop, vision_bbox_to_full_frame
+
+    # 1920x1080 image with a wheel ROI at (800, 120, 1400, 620) -> 600x500 crop
+    img = Image.new("RGB", (1920, 1080), (15, 20, 28))
+    roi = (800.0, 120.0, 1400.0, 620.0)
+    sq, rx0, ry0, scale, pad_x, pad_y = prepare_square_letterbox_crop(img, roi, target_size=512)
+    assert sq.size == (512, 512)
+    assert rx0 == 800.0 and ry0 == 120.0
+
+    # Place a point at exact full-frame (1100, 370) == exact center of the 600x500 ROI -> (0.5, 0.5) in square
+    cx, cy, x1, y1, x2, y2 = vision_bbox_to_full_frame(
+        0.48,
+        0.48,
+        0.04,
+        0.04,
+        target_size=512,
+        roi_x0=rx0,
+        roi_y0=ry0,
+        scale=scale,
+        pad_x=pad_x,
+        pad_y=pad_y,
+        full_w=1920,
+        full_h=1080,
+    )
+    assert cx == pytest.approx(1100.0, abs=1.5)
+    assert cy == pytest.approx(370.0, abs=1.5)
+    assert x2 > x1 and y2 > y1
+
+    # Verify Vision bottom-left Y inversion: vy_bottom near 0.8 (top of image) -> low full-frame Y!
+    _, cy_top, *_ = vision_bbox_to_full_frame(
+        0.48,
+        0.80,
+        0.04,
+        0.04,
+        target_size=512,
+        roi_x0=rx0,
+        roi_y0=ry0,
+        scale=scale,
+        pad_x=pad_x,
+        pad_y=pad_y,
+        full_w=1920,
+        full_h=1080,
+    )
+    assert cy_top < cy
+
+
+def test_coreml_hybrid_tracker_rejects_static_glare_and_preserves_causal_lock():
+    from reflexdive.sim.coreml_detector import DetectedBox, FrameDetections
+    from reflexdive.sim.view_normalizer import DualEllipseGeometry, RouletteFrameTracker
+
+    # Build a synthetic oblique spin and drive tracker through a mock 2-class detector that ALSO injects
+    # a persistent static false-positive reflection spot on every frame.
+    decoded, truth = generate_synthetic_spin(angle_preset="oblique_45", seed=202, bounce_std_override=0.5)
+    w, h = decoded.meta.width, decoded.meta.height
+    geom = DualEllipseGeometry(truth.outer_ellipse, truth.inner_ellipse, w, h, 0.95, "test")
+
+    class GlareInjectingDetector:
+        available = True
+
+        def __init__(self):
+            self._classic = RouletteFrameTracker(geom)
+            self._idx = 0
+
+        def detect(self, image, *, roi_box=None, conf_threshold=0.15):
+            t_cur = self._idx / max(1.0, decoded.meta.fps)
+            obs = self._classic.observe_frame(t_cur, self._idx, image)
+            self._idx += 1
+            balls = []
+            # Inject a static low-conf chrome reflection at fixed theta=0.8 rad on outer rim
+            gx, gy = truth.outer_ellipse.polar_to_image(0.8, 1.0)
+            balls.append(DetectedBox("ball", 0.30, gx, gy, gx - 5, gy - 5, gx + 5, gy + 5))
+            if obs.ball_xy is not None:
+                bx, by = obs.ball_xy
+                balls.append(DetectedBox("ball", 0.88, bx, by, bx - 6, by - 6, bx + 6, by + 6))
+            zeros = []
+            if obs.rotor_zero_xy is not None:
+                zx, zy = obs.rotor_zero_xy
+                zeros.append(DetectedBox("zero_pocket", 0.91, zx, zy, zx - 9, zy - 9, zx + 9, zy + 9))
+            return FrameDetections(balls=tuple(balls), zeros=tuple(zeros), inference_ms=2.4, backend="mock")
+
+    params = RouletteParams(bounce_std_pockets=0.5, lock_lead_s=4.5, mc_rollouts=300)
+    pipe = VideoPredictionPipeline(
+        simulator=RouletteSimulator(params),
+        tracker_mode="coreml",
+        detector=GlareInjectingDetector(),
+    )
+    rep, _ = pipe.run_decoded(
+        decoded, actual_outcome_hint=str(truth.actual_pocket), actual_drop_t_hint=truth.true_drop_t
+    )
+    assert rep.locked_prediction is not None
+    assert rep.locked_prediction.fit_rmse_rad < 0.08
+    assert rep.actual_lead_s is not None and rep.actual_lead_s >= 1.0

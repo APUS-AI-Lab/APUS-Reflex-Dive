@@ -21,6 +21,7 @@ from typing import Any
 from PIL import Image
 
 from .base import FrameObservation
+from .coreml_detector import DetectedBox, FrameDetections, RouletteObjectDetector
 from .video_io import AudioFrameFeatures
 
 try:
@@ -437,16 +438,26 @@ class ViewNormalizer:
 
 
 class RouletteFrameTracker:
-    """Strictly causal ball + green-zero rotor tracker in normalized polar coordinates."""
+    """Strictly causal ball + green-zero rotor tracker in normalized polar coordinates.
+
+    Supports both:
+    - Classic zero-model pixel-diff + green-excess tracking (`detector=None`, default fallback)
+    - Phase 2 CoreML YOLOv8-nano 2-class (`ball`, `zero_pocket`) hybrid causal tracking with
+      ROI-cropped ANE inference, static-glare motion gating, and closed-loop ellipse refinement.
+    """
 
     def __init__(
         self,
         geometry: DualEllipseGeometry,
         *,
         work_width: int = 220,
+        detector: RouletteObjectDetector | None = None,
+        conf_threshold: float = 0.16,
     ):
         self.geometry = geometry
         self.work_width = work_width
+        self.detector = detector
+        self.conf_threshold = conf_threshold
         self._bg_luma: Any = None
         self._prev_rgb: Any = None
         self._diff_hist: list[float] = []
@@ -457,6 +468,12 @@ class RouletteFrameTracker:
         self._last_rotor_theta: float | None = None
         self._last_rotor_t: float | None = None
         self._rotor_omega_est: float | None = None
+        self._coreml_ball_arc_pts: list[tuple[float, float]] = []
+        self._coreml_zero_arc_pts: list[tuple[float, float]] = []
+        self._coreml_outer_refined: bool = False
+        self._coreml_inner_refined: bool = False
+        self.last_inference_ms: float = 0.0
+        self.inference_ms_samples: list[float] = []
 
     def update_geometry(self, geometry: DualEllipseGeometry) -> None:
         self.geometry = geometry
@@ -464,6 +481,316 @@ class RouletteFrameTracker:
         self._grid_cache = None
         self._last_ball_theta = None
         self._last_rotor_theta = None
+        self._coreml_ball_arc_pts.clear()
+        self._coreml_zero_arc_pts.clear()
+        self._coreml_outer_refined = False
+        self._coreml_inner_refined = False
+
+    def _compute_wheel_roi(self, w: int, h: int) -> tuple[float, float, float, float] | None:
+        """Compute tight square-ish wheel ROI so small browser-window wheels keep full 512px resolution."""
+        if self.geometry.confidence < 0.45:
+            return None
+        outer = self.geometry.outer_track
+        c = math.cos(outer.rot_rad)
+        s = math.sin(outer.rot_rad)
+        half_w = math.hypot(outer.rx * c, outer.ry * s) * 1.28
+        half_h = math.hypot(outer.rx * s, outer.ry * c) * 1.28
+        half = max(half_w, half_h, 64.0)
+        if half * 2.0 >= max(w, h) * 0.90:
+            return None
+        x0 = max(0.0, outer.cx - half)
+        y0 = max(0.0, outer.cy - half)
+        x1 = min(float(w), outer.cx + half)
+        y1 = min(float(h), outer.cy + half)
+        if (x1 - x0) < 48.0 or (y1 - y0) < 48.0:
+            return None
+        return (x0, y0, x1, y1)
+
+    def _maybe_refine_geometry_from_coreml(self) -> None:
+        """Strictly causal closed-loop ellipse refinement from clean CoreML ball/zero arcs."""
+        # 1. Refine inner_rotor from clean green-zero detections once they span >= 170 deg
+        if not self._coreml_inner_refined and len(self._coreml_zero_arc_pts) >= 14:
+            pts = self._coreml_zero_arc_pts
+            inner_prev = self.geometry.inner_rotor
+            angs = [inner_prev.image_to_polar(x, y)[0] for x, y in pts]
+            # Check circular coverage via angular spread
+            sorted_a = sorted(angs)
+            gaps = [
+                (sorted_a[(i + 1) % len(sorted_a)] - sorted_a[i]) % TWO_PI for i in range(len(sorted_a))
+            ]
+            coverage = TWO_PI - max(gaps)
+            if coverage >= 2.95:  # >= 170 degrees
+                try:
+                    fitted_in = fit_ellipse_from_rim_points(pts)
+                    if (
+                        min(fitted_in.rx, fitted_in.ry) >= 16.0
+                        and max(fitted_in.rx, fitted_in.ry) <= max(self.geometry.width, self.geometry.height) * 0.49
+                    ):
+                        # Scale slightly outward from pocket center to pocket outer rim (~1.08x)
+                        new_inner = EllipseModel(
+                            cx=fitted_in.cx,
+                            cy=fitted_in.cy,
+                            rx=fitted_in.rx * 1.06,
+                            ry=fitted_in.ry * 1.06,
+                            rot_rad=fitted_in.rot_rad,
+                        )
+                        self.geometry = DualEllipseGeometry(
+                            outer_track=self.geometry.outer_track,
+                            inner_rotor=new_inner,
+                            width=self.geometry.width,
+                            height=self.geometry.height,
+                            confidence=max(self.geometry.confidence, 0.94),
+                            method="coreml_dual_refined",
+                        )
+                        self._grid_cache = None
+                        self._coreml_inner_refined = True
+                except ValueError:
+                    pass
+
+        # 2. Refine outer_track directly from high-confidence CoreML ball detections
+        if not self._coreml_outer_refined and len(self._coreml_ball_arc_pts) >= 12:
+            pts = self._coreml_ball_arc_pts
+            outer_prev = self.geometry.outer_track
+            angs = [outer_prev.image_to_polar(x, y)[0] for x, y in pts]
+            sorted_a = sorted(angs)
+            gaps = [
+                (sorted_a[(i + 1) % len(sorted_a)] - sorted_a[i]) % TWO_PI for i in range(len(sorted_a))
+            ]
+            coverage = TWO_PI - max(gaps)
+            if coverage >= 2.45:  # >= 140 degrees
+                try:
+                    if coverage >= 3.8:
+                        fitted_out = fit_ellipse_from_rim_points(pts)
+                    else:
+                        inner = self.geometry.inner_rotor
+                        fitted_out = _fit_aligned_ellipse_with_center(
+                            pts,
+                            rot_rad=inner.rot_rad,
+                            aspect_ry_over_rx=inner.ry / max(1.0, inner.rx),
+                            prior_center=(outer_prev.cx, outer_prev.cy),
+                            prior_rx=outer_prev.rx * 0.96,
+                        )
+                    if (
+                        min(fitted_out.rx, fitted_out.ry) >= 22.0
+                        and max(fitted_out.rx, fitted_out.ry) <= max(self.geometry.width, self.geometry.height) * 0.50
+                    ):
+                        new_outer = EllipseModel(
+                            cx=fitted_out.cx,
+                            cy=fitted_out.cy,
+                            rx=min(self.geometry.width * 0.495, fitted_out.rx / 0.96),
+                            ry=min(self.geometry.height * 0.495, fitted_out.ry / 0.96),
+                            rot_rad=fitted_out.rot_rad,
+                        )
+                        self.geometry = DualEllipseGeometry(
+                            outer_track=new_outer,
+                            inner_rotor=self.geometry.inner_rotor,
+                            width=self.geometry.width,
+                            height=self.geometry.height,
+                            confidence=max(self.geometry.confidence, 0.96),
+                            method="coreml_dual_refined",
+                        )
+                        self._grid_cache = None
+                        self._coreml_outer_refined = True
+                except ValueError:
+                    pass
+
+    def _observe_coreml(
+        self,
+        t: float,
+        frame_index: int,
+        image: Image.Image,
+        w: int,
+        h: int,
+        tw: int,
+        th: int,
+        rgb: Any,
+        scene_cut: bool,
+        audio: AudioFrameFeatures | None,
+    ) -> FrameObservation:
+        assert self.detector is not None
+        np = _np
+        luma = (
+            (0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2])
+            if (np is not None and isinstance(rgb, np.ndarray))
+            else None
+        )
+        if luma is not None and (self._bg_luma is None or self._bg_luma.shape != luma.shape or scene_cut):
+            self._bg_luma = luma.copy()
+            if scene_cut:
+                return FrameObservation(
+                    t=t,
+                    frame_index=frame_index,
+                    audio_rms=audio.rms if audio else 0.0,
+                    audio_hf_ratio=audio.hf_ratio if audio else 0.0,
+                    audio_impulse=audio.impulse if audio else 0.0,
+                    audio_cadence_hz=audio.cadence_hz if audio else 0.0,
+                    scene_cut=True,
+                    geom_confidence=self.geometry.confidence,
+                )
+
+        roi = self._compute_wheel_roi(w, h)
+        dets: FrameDetections = self.detector.detect(image, roi_box=roi, conf_threshold=self.conf_threshold)
+        # If tight ROI missed both objects on an early frame, retry once full-frame to recover lock
+        if roi is not None and not dets.balls and not dets.zeros and frame_index < 40:
+            dets = self.detector.detect(image, roi_box=None, conf_threshold=self.conf_threshold)
+
+        self.last_inference_ms = dets.inference_ms
+        if dets.inference_ms > 0.0:
+            self.inference_ms_samples.append(dets.inference_ms)
+            if len(self.inference_ms_samples) > 200:
+                self.inference_ms_samples.pop(0)
+
+        outer = self.geometry.outer_track
+        inner = self.geometry.inner_rotor
+
+        # Causal motion prediction priors
+        pred_ball_theta: float | None = None
+        if (
+            self._last_ball_theta is not None
+            and self._last_ball_t is not None
+            and self._ball_omega_est is not None
+            and (t - self._last_ball_t) < 0.45
+        ):
+            pred_ball_theta = wrap_angle(
+                self._last_ball_theta + self._ball_omega_est * max(0.0, t - self._last_ball_t)
+            )
+
+        pred_rotor_theta: float | None = None
+        if (
+            self._last_rotor_theta is not None
+            and self._last_rotor_t is not None
+            and self._rotor_omega_est is not None
+            and (t - self._last_rotor_t) < 0.75
+        ):
+            pred_rotor_theta = wrap_angle(
+                self._last_rotor_theta + self._rotor_omega_est * max(0.0, t - self._last_rotor_t)
+            )
+
+        # Helper to measure local temporal foreground motion inside a candidate box (suppresses static glare!)
+        def box_motion_score(box: DetectedBox) -> float:
+            if luma is None or self._bg_luma is None or np is None:
+                return 0.5
+            sx = tw / float(max(1, w))
+            sy = th / float(max(1, h))
+            ix0 = max(0, int(math.floor(box.x1 * sx)) - 1)
+            iy0 = max(0, int(math.floor(box.y1 * sy)) - 1)
+            ix1 = min(tw, int(math.ceil(box.x2 * sx)) + 1)
+            iy1 = min(th, int(math.ceil(box.y2 * sy)) + 1)
+            if ix1 <= ix0 or iy1 <= iy0:
+                return 0.0
+            patch_diff = np.abs(luma[iy0:iy1, ix0:ix1] - self._bg_luma[iy0:iy1, ix0:ix1])
+            return float(np.max(patch_diff)) / 65.0
+
+        # 1. Select best `ball` from CoreML detections using semantic conf + motion + kinematic gate
+        ball_angle: float | None = None
+        ball_r: float | None = None
+        ball_conf = 0.0
+        best_ball_xy: tuple[float, float] | None = None
+
+        best_ball_cand: tuple[float, DetectedBox, float, float] | None = None
+        for b in dets.balls:
+            b_th, b_rn = outer.image_to_polar(b.cx, b.cy)
+            if not (0.28 <= b_rn <= 1.32):
+                continue
+            mot = box_motion_score(b)
+            # Suppress weak static-glare candidates; keep high-confidence balls even when nearly settled
+            if b.confidence < 0.42 and mot < 0.14:
+                continue
+            ann_w = 1.25 if (0.78 <= b_rn <= 1.15) else 0.85
+            kin_w = 1.0
+            if pred_ball_theta is not None:
+                d_ang = abs(angle_diff(b_th, pred_ball_theta))
+                kin_w = 1.45 - 0.30 * d_ang if d_ang < 1.35 else 0.55
+            mot_w = 0.85 + 0.35 * min(1.5, mot)
+            sc = b.confidence * ann_w * kin_w * mot_w
+            if best_ball_cand is None or sc > best_ball_cand[0]:
+                best_ball_cand = (sc, b, b_th, b_rn)
+
+        if best_ball_cand is not None:
+            _, b, ball_angle, ball_r = best_ball_cand
+            bx, by = b.cx, b.cy
+            best_ball_xy = (round(bx, 1), round(by, 1))
+            ball_conf = min(1.0, b.confidence)
+            if self._last_ball_theta is not None and self._last_ball_t is not None:
+                dt = t - self._last_ball_t
+                if 0.005 < dt < 0.35:
+                    inst = angle_diff(ball_angle, self._last_ball_theta) / dt
+                    if abs(inst) < 30.0:
+                        self._ball_omega_est = (
+                            inst
+                            if self._ball_omega_est is None
+                            else 0.65 * self._ball_omega_est + 0.35 * inst
+                        )
+            self._last_ball_theta = ball_angle
+            self._last_ball_t = t
+            # Collect clean fast outer-track ball positions for closed-loop outer-ellipse refinement
+            if (
+                not self._coreml_outer_refined
+                and b.confidence >= 0.38
+                and 0.78 <= ball_r <= 1.20
+                and (self._ball_omega_est is None or abs(self._ball_omega_est) >= 1.8)
+            ):
+                self._coreml_ball_arc_pts.append((bx, by))
+
+        # 2. Select best `zero_pocket` from CoreML detections using semantic conf + constant-omega gate
+        rotor_angle: float | None = None
+        rotor_conf = 0.0
+        rotor_xy: tuple[float, float] | None = None
+
+        best_zero_cand: tuple[float, DetectedBox, float, float] | None = None
+        for z in dets.zeros:
+            z_th, z_rn = inner.image_to_polar(z.cx, z.cy)
+            if not (0.35 <= z_rn <= 1.28):
+                continue
+            kin_w = 1.0
+            if pred_rotor_theta is not None:
+                d_ang = abs(angle_diff(z_th, pred_rotor_theta))
+                kin_w = 1.40 - 0.35 * d_ang if d_ang < 0.90 else 0.50
+            sc = z.confidence * kin_w
+            if best_zero_cand is None or sc > best_zero_cand[0]:
+                best_zero_cand = (sc, z, z_th, z_rn)
+
+        if best_zero_cand is not None:
+            _, z, rotor_angle, _ = best_zero_cand
+            rotor_conf = min(1.0, z.confidence)
+            rotor_xy = (round(z.cx, 1), round(z.cy, 1))
+            if self._last_rotor_theta is not None and self._last_rotor_t is not None:
+                dt = t - self._last_rotor_t
+                if 0.005 < dt < 0.55:
+                    inst_r = angle_diff(rotor_angle, self._last_rotor_theta) / dt
+                    if abs(inst_r) < 10.0:
+                        self._rotor_omega_est = (
+                            inst_r
+                            if self._rotor_omega_est is None
+                            else 0.75 * self._rotor_omega_est + 0.25 * inst_r
+                        )
+            self._last_rotor_theta = rotor_angle
+            self._last_rotor_t = t
+            if not self._coreml_inner_refined and z.confidence >= 0.38:
+                self._coreml_zero_arc_pts.append((z.cx, z.cy))
+
+        self._maybe_refine_geometry_from_coreml()
+
+        if luma is not None and self._bg_luma is not None:
+            self._bg_luma = 0.92 * self._bg_luma + 0.08 * luma
+
+        return FrameObservation(
+            t=t,
+            frame_index=frame_index,
+            ball_angle=ball_angle,
+            ball_radius_norm=ball_r,
+            ball_confidence=round(ball_conf, 3),
+            rotor_angle=rotor_angle,
+            rotor_confidence=round(rotor_conf, 3),
+            audio_rms=audio.rms if audio else 0.0,
+            audio_hf_ratio=audio.hf_ratio if audio else 0.0,
+            audio_impulse=audio.impulse if audio else 0.0,
+            audio_cadence_hz=audio.cadence_hz if audio else 0.0,
+            scene_cut=scene_cut,
+            geom_confidence=self.geometry.confidence,
+            ball_xy=best_ball_xy,
+            rotor_zero_xy=rotor_xy,
+        )
 
     def _ensure_polar_grids(self, w: int, h: int, tw: int, th: int) -> tuple[Any, Any, Any, Any, Any, Any]:
         if self._grid_cache is not None and self._grid_cache[:4] == (w, h, tw, th):
@@ -517,6 +844,8 @@ class RouletteFrameTracker:
                 self._diff_hist.pop(0)
         self._prev_rgb = rgb
 
+        if self.detector is not None and self.detector.available:
+            return self._observe_coreml(t, frame_index, image, w, h, tw, th, rgb, scene_cut, audio)
         if _np is not None and isinstance(rgb, _np.ndarray):
             return self._observe_numpy(t, frame_index, w, h, tw, th, rgb, scene_cut, audio)
         return self._observe_pure_python(t, frame_index, w, h, tw, th, rgb, scene_cut, audio)

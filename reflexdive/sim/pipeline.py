@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw
 
 from ..client.reflex import ReflexClient, ReflexError, encode_image_data_url
 from .base import FrameObservation, LockSnapshot, PredictionReport, SimulatorSnapshot, WorldSimulator
+from .coreml_detector import RouletteObjectDetector, get_shared_coreml_detector
 from .roulette import EUROPEAN_WHEEL, RouletteParams, RouletteSimulator, pocket_label
 from .video_io import DecodedVideo, analyze_audio_track, read_video
 from .view_normalizer import DualEllipseGeometry, RouletteFrameTracker, ViewNormalizer
@@ -58,12 +59,27 @@ class VideoPredictionPipeline:
         reflex_client: ReflexClient | None = None,
         use_reflex: bool = False,
         calibration_frames: int = 18,
+        tracker_mode: str = "auto",
+        detector: RouletteObjectDetector | None = None,
+        coreml_model_path: str | Path | None = None,
     ):
         self.simulator: WorldSimulator = simulator if simulator is not None else RouletteSimulator()
         self.normalizer = normalizer if normalizer is not None else ViewNormalizer()
         self.reflex_client = reflex_client
         self.use_reflex = bool(use_reflex and reflex_client is not None)
         self.calibration_frames = max(6, calibration_frames)
+        self.tracker_mode = tracker_mode.strip().lower()
+        self.detector = detector
+        self.coreml_model_path = coreml_model_path
+
+    def _resolve_detector(self) -> RouletteObjectDetector | None:
+        if self.tracker_mode == "classic":
+            return None
+        if self.detector is not None:
+            return self.detector if self.detector.available else None
+        if self.tracker_mode in ("auto", "coreml"):
+            return get_shared_coreml_detector(self.coreml_model_path)
+        return None
 
     def _query_reflex_lock_gate(
         self,
@@ -202,7 +218,8 @@ class VideoPredictionPipeline:
         # Strictly causal initial calibration using only the initial window (never future frames!)
         init_n = min(len(frames), self.calibration_frames)
         geom = self.normalizer.calibrate_from_window([img for _, img in frames[:init_n]])
-        tracker = RouletteFrameTracker(geom)
+        active_detector = self._resolve_detector()
+        tracker = RouletteFrameTracker(geom, detector=active_detector)
 
         timeline: list[SimulatorSnapshot] = []
         scene_cuts: list[float] = []
@@ -282,6 +299,7 @@ class VideoPredictionPipeline:
                 continue
 
             obs = tracker.observe_frame(t, idx, img, audio=afeat)
+            last_geom = tracker.geometry
             if obs.scene_cut:
                 scene_cuts.append(t)
                 recal_active = True

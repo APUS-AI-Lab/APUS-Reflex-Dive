@@ -975,12 +975,16 @@ class UIRuntime:
         normalizer = ViewNormalizer(manual_outer_points=manual_pts)
 
         use_reflex = bool(payload.get("use_reflex", False))
+        tracker_mode = str(payload.get("tracker_mode") or "auto").strip().lower()
+        if tracker_mode not in ("auto", "coreml", "classic"):
+            tracker_mode = "auto"
         client = make_client(load_config()) if use_reflex else None
         pipe = VideoPredictionPipeline(
             simulator=RouletteSimulator(params),
             normalizer=normalizer,
             reflex_client=client,
             use_reflex=use_reflex,
+            tracker_mode=tracker_mode,
         )
 
         upload_id = str(payload.get("upload_id") or "").strip()
@@ -1053,6 +1057,9 @@ class UIRuntime:
         crop_mode = str(payload.get("crop") or "full")
         crop_box = (0.0, 0.0, 0.52, 1.0) if crop_mode == "left_half" else None
         use_reflex = bool(payload.get("use_reflex", False))
+        tracker_mode = str(payload.get("tracker_mode") or "auto").strip().lower()
+        if tracker_mode not in ("auto", "coreml", "classic"):
+            tracker_mode = "auto"
         client = make_client(load_config()) if use_reflex else None
 
         self.stop_sim_live()
@@ -1067,6 +1074,7 @@ class UIRuntime:
             capture_audio=bool(payload.get("capture_audio", True)),
             crop_box=crop_box,
             notify_on_lock=bool(payload.get("notify_on_lock", True)),
+            tracker_mode=tracker_mode,
         )
         with self._lock:
             self._sim_live = live

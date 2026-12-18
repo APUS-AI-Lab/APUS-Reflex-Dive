@@ -177,6 +177,11 @@
       <option value="full">画面区域：整帧</option>
       <option value="left_half">画面区域：左半屏（适配左右分屏演示视频）</option>
     </select>
+    <select id="trackerSelect" title="球与0格检测后端">
+      <option value="auto" selected>检测器：自动 (CoreML ANE 优先)</option>
+      <option value="coreml">检测器：CoreML YOLOv8n (2类)</option>
+      <option value="classic">检测器：经典像素规则（基线对照）</option>
+    </select>
     <label class="muted" style="display:flex;align-items:center;gap:5px">
       <input id="useReflex" type="checkbox" />
       启用 APUS-Reflex 门控与停球读数
@@ -562,6 +567,7 @@
           seed: Number(document.getElementById("seedInput").value || 42),
           upload_id: uploadedId,
           crop: document.getElementById("cropSelect").value,
+          tracker_mode: document.getElementById("trackerSelect").value,
           use_reflex: document.getElementById("useReflex").checked,
           params,
           manual_outer_points: manualPoints.length >= 4 ? manualPoints : null,
@@ -752,6 +758,7 @@
         body: JSON.stringify({
           window: wid,
           crop: document.getElementById("cropSelect").value,
+          tracker_mode: document.getElementById("trackerSelect").value,
           use_reflex: document.getElementById("useReflex").checked,
           params,
         }),
