@@ -92,11 +92,11 @@ A dry run proposes the first action and exits without input. It may transmit the
 ### Option 1 — macOS `.dmg` app
 Download `APUS-Reflex-Dive-0.1.0-arm64.dmg` from [GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases):
 
-1. Drag **`APUS Reflex Dive.app`** into **`Applications`**.
-2. Open **APUS Reflex Dive** — on first launch, a native Apple setup window automatically initializes the lightweight local Python 3.13 runtime (`uv`) with zero terminal steps.
+1. Drag **`APUS Reflex Dive.app`** into **`Applications`** (standard macOS `.dmg` install).
+2. Open **APUS Reflex Dive** directly from **`Applications`** — on first launch, a native Apple setup window automatically initializes the lightweight local Python 3.13 runtime (`uv`) with zero terminal steps. You do not need to run `Install-CLI-and-Runtime.command` unless you specifically want interactive MLX or CLI setup.
 3. Choose a model and grant the permissions your workflow needs in **System Settings → Privacy & Security**. Screen Recording enables capture, Accessibility enables actions, and microphone access is optional.
 
-Preview builds can be ad-hoc signed. Check the release origin and checksum. If Gatekeeper blocks a build, use a notarized release or build locally from reviewed source. Keep macOS security protections enabled.
+Preview builds can be ad-hoc signed (not yet Apple-notarized). Always verify the release origin and SHA-256 checksum first. If macOS Gatekeeper shows *"Apple could not verify..."*, click **Done** (not **Move to Trash**), then approve that single app via **System Settings → Privacy & Security → Security → Open Anyway** — or use a notarized release or build locally from reviewed source (`./scripts/install.sh`). Keep macOS security protections enabled.
 
 ### Option 2 — Install the CLI from a checkout
 

@@ -228,17 +228,38 @@ cat > "$STAGE_DIR/README-Install.txt" <<EOF
 APUS Reflex Dive v${VERSION} (${ARCH})
 ======================================
 
-1. Drag "APUS Reflex Dive.app" into the "Applications" folder.
-2. Double-click "Install-CLI-and-Runtime.command" once to install the local
-   Python runtime, optional Apple Silicon MLX backend, and the
-   \`rdive\` terminal command.
-3. Open "APUS Reflex Dive" from Applications -> click "⚡Dive" in your menu bar
-   to configure your Remote APUS-Reflex endpoint or Local Apple Silicon MLX model!
+快速安装说明（简体中文）
+------------------------
+1. 将「APUS Reflex Dive.app」拖入「Applications（应用程序）」文件夹（macOS .dmg 标准安装方式）。
+2. 直接从「应用程序」打开「APUS Reflex Dive」——首次启动会自动初始化轻量本地 Python 3.13 运行时，
+   无需再手动双击 Install-CLI-and-Runtime.command（仅在需要交互式配置离线 MLX / 终端 CLI 时按需使用）。
+3. 点击右上角菜单栏闪电图标，在设置中配置模型并开启以下系统权限：
+   - 录屏与系统录音（用于后台读取窗口画面）
+   - 辅助功能（用于零抢焦点后台点击）
+   - 麦克风（可选，用于本地离线语音指令）
+   开启权限后，请右键菜单栏图标选择「Restart APUS Reflex Dive」完全重启生效。
 
-Permissions required (System Settings -> Privacy & Security):
-  - Screen Recording (for background window capture)
-  - Accessibility (for zero-focus-steal background clicks)
-  - Microphone (optional, for hands-free offline Voice Copilot)
+如遇「Apple 无法验证……」（预览版未公证构建提示）：
+  - 请先核对下载来源与发布页 SHA-256 校验值；
+  - 弹窗中点击「完成」（切勿点「移到废纸篓」），然后打开
+    「系统设置 -> 隐私与安全性」，滚到底部「安全性」区域点击「仍要打开」确认；
+  - 或等待正式 Apple 公证版本，亦可从源码运行 ./scripts/install.sh 本地构建。
+
+Quick Start (English)
+---------------------
+1. Drag "APUS Reflex Dive.app" into the "Applications" folder.
+2. Open "APUS Reflex Dive" directly from Applications — first launch automatically
+   initializes the lightweight Python 3.13 runtime. You do NOT need to run
+   "Install-CLI-and-Runtime.command" unless you want optional interactive MLX/CLI setup.
+3. Click the menu bar bolt icon to configure your model and grant permissions in
+   System Settings -> Privacy & Security (Screen Recording, Accessibility, optional
+   Microphone), then right-click the menu bar icon -> "Restart APUS Reflex Dive".
+
+If Gatekeeper warns on an ad-hoc preview build ("Apple could not verify..."):
+  - Verify the release origin and SHA-256 checksum first.
+  - Click "Done" (not "Move to Trash"), open System Settings -> Privacy & Security ->
+    Security, and click "Open Anyway" — or use a notarized release / build from source
+    via ./scripts/install.sh.
 EOF
 
 echo "==> Packaging compressed disk image: $DMG_NAME ..."

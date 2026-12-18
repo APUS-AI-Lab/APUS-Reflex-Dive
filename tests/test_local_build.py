@@ -275,3 +275,5 @@ def test_installer_source_check_resolves_symlinked_paths():
     assert 'Path(sys.argv[1]).resolve() / "reflexdive"' in installer
     builder = (ROOT / "scripts/build_dmg.sh").read_text()
     assert "APPLE_SIGN_KEYCHAIN" in builder
+    assert "Open Anyway" in builder and "仍要打开" in builder
+    assert "xattr -cr" not in builder
