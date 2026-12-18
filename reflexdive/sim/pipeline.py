@@ -29,6 +29,19 @@ def _encode_preview_jpg(img: Image.Image, max_edge: int = 420, quality: int = 74
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def _draw_dashed_polyline(
+    draw: ImageDraw.ImageDraw,
+    pts: list[tuple[float, float]],
+    *,
+    fill: tuple[int, int, int],
+    width: int = 2,
+    dash_stride: int = 2,
+) -> None:
+    """Draw a clean dashed polyline on PIL ImageDraw by alternating segment visibility."""
+    for i in range(0, len(pts) - 1, dash_stride):
+        draw.line([pts[i], pts[i + 1]], fill=fill, width=width)
+
+
 def _annotate_keyframe(
     img: Image.Image,
     geom: DualEllipseGeometry,
@@ -36,15 +49,33 @@ def _annotate_keyframe(
 ) -> Image.Image:
     out = img.copy().convert("RGB")
     draw = ImageDraw.Draw(out)
-    for el, color in ((geom.outer_track, (56, 189, 248)), (geom.inner_rotor, (52, 211, 153))):
-        pts = [el.polar_to_image(2.0 * 3.14159265 * k / 48.0, 1.0) for k in range(49)]
-        draw.line(pts, fill=color, width=2)
+    # 1. Dashed outer ball-track & inner rotor fitting ellipses so users immediately see alignment
+    outer_pts = [geom.outer_track.polar_to_image(2.0 * 3.14159265 * k / 64.0, 1.0) for k in range(65)]
+    inner_pts = [geom.inner_rotor.polar_to_image(2.0 * 3.14159265 * k / 56.0, 1.0) for k in range(57)]
+    _draw_dashed_polyline(draw, outer_pts, fill=(56, 189, 248), width=2, dash_stride=2)
+    _draw_dashed_polyline(draw, inner_pts, fill=(52, 211, 153), width=2, dash_stride=2)
+
+    # 2. Dashed predicted future ball trajectory arc & drop-point crosshair projected into camera view
+    if snap.predicted_path_angles and len(snap.predicted_path_angles) >= 2:
+        r_arc = snap.ball_radius_norm if (snap.ball_radius_norm and 0.65 <= snap.ball_radius_norm <= 1.12) else 0.96
+        arc_pts = [geom.outer_track.polar_to_image(ang, r_arc) for ang in snap.predicted_path_angles]
+        arc_col = (249, 115, 22) if snap.locked else (250, 204, 21)
+        _draw_dashed_polyline(draw, arc_pts, fill=arc_col, width=3, dash_stride=2)
+    if snap.predicted_drop_angle_rad is not None:
+        dx, dy = geom.outer_track.polar_to_image(snap.predicted_drop_angle_rad, 0.92)
+        drop_col = (239, 68, 68) if snap.locked else (250, 204, 21)
+        draw.line([(dx - 7, dy - 7), (dx + 7, dy + 7)], fill=drop_col, width=3)
+        draw.line([(dx - 7, dy + 7), (dx + 7, dy - 7)], fill=drop_col, width=3)
+        draw.ellipse([dx - 10, dy - 10, dx + 10, dy + 10], outline=drop_col, width=2)
+
+    # 3. Live tracked ball (orange target) & green `0` reference pocket (emerald target)
     if snap.ball_xy:
         bx, by = snap.ball_xy
-        draw.ellipse([bx - 6, by - 6, bx + 6, by + 6], outline=(249, 115, 22), width=3)
+        draw.ellipse([bx - 8, by - 8, bx + 8, by + 8], outline=(249, 115, 22), width=3)
+        draw.ellipse([bx - 2, by - 2, bx + 2, by + 2], fill=(255, 255, 255))
     if snap.rotor_zero_xy:
         rx, ry = snap.rotor_zero_xy
-        draw.ellipse([rx - 5, ry - 5, rx + 5, ry + 5], outline=(34, 197, 94), width=2)
+        draw.ellipse([rx - 7, ry - 7, rx + 7, ry + 7], outline=(34, 197, 94), width=3)
     return out
 
 
@@ -72,14 +103,23 @@ class VideoPredictionPipeline:
         self.detector = detector
         self.coreml_model_path = coreml_model_path
 
-    def _resolve_detector(self) -> RouletteObjectDetector | None:
+    def _resolve_tracker_options(self) -> tuple[RouletteObjectDetector | None, bool]:
+        """Return `(coreml_detector, use_vision_scheme_b)` for the selected `tracker_mode`."""
         if self.tracker_mode == "classic":
-            return None
+            return None, False
+        if self.tracker_mode == "vision":
+            return None, True
         if self.detector is not None:
-            return self.detector if self.detector.available else None
+            if self.detector.available:
+                return self.detector, False
         if self.tracker_mode in ("auto", "coreml"):
-            return get_shared_coreml_detector(self.coreml_model_path)
-        return None
+            det = get_shared_coreml_detector(self.coreml_model_path)
+            if det is not None:
+                return det, False
+        # In auto mode without a CoreML .mlpackage installed, default to Scheme B (native Apple Vision zero-shot)
+        if self.tracker_mode == "auto":
+            return None, True
+        return None, False
 
     def _query_reflex_lock_gate(
         self,
@@ -218,8 +258,8 @@ class VideoPredictionPipeline:
         # Strictly causal initial calibration using only the initial window (never future frames!)
         init_n = min(len(frames), self.calibration_frames)
         geom = self.normalizer.calibrate_from_window([img for _, img in frames[:init_n]])
-        active_detector = self._resolve_detector()
-        tracker = RouletteFrameTracker(geom, detector=active_detector)
+        active_detector, use_vision = self._resolve_tracker_options()
+        tracker = RouletteFrameTracker(geom, detector=active_detector, use_vision=use_vision)
 
         timeline: list[SimulatorSnapshot] = []
         scene_cuts: list[float] = []
@@ -363,7 +403,17 @@ class VideoPredictionPipeline:
                                 audio_rms=tentative.audio_rms,
                                 audio_impulse=tentative.audio_impulse,
                                 scene_cut=tentative.scene_cut,
-                                note=f"LOCKED {t_rem_l:.1f}s before drop -> {top5_l[0].label}",
+                                note=f"已提前 {t_rem_l:.1f}s 锁定 -> 主选 {top5_l[0].label}",
+                                ball_angle_rad=tentative.ball_angle_rad,
+                                ball_radius_norm=tentative.ball_radius_norm,
+                                rotor_angle_rad=tentative.rotor_angle_rad,
+                                predicted_drop_angle_rad=tentative.predicted_drop_angle_rad,
+                                predicted_landing_angle_rad=tentative.predicted_landing_angle_rad,
+                                predicted_path_angles=tentative.predicted_path_angles,
+                                pre_lock_alert=False,
+                                converged=True,
+                                lock_block_reason="",
+                                tracker_backend=tentative.tracker_backend,
                             )
                 snap = tentative
             else:

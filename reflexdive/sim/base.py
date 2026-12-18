@@ -26,6 +26,7 @@ class FrameObservation:
     geom_confidence: float = 0.0
     ball_xy: tuple[float, float] | None = None
     rotor_zero_xy: tuple[float, float] | None = None
+    tracker_backend: str = "classic"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -107,10 +108,21 @@ class SimulatorSnapshot:
     params: dict[str, float]
     ball_xy: tuple[float, float] | None = None
     rotor_zero_xy: tuple[float, float] | None = None
+    tracker_backend: str = "classic"
     audio_rms: float = 0.0
     audio_impulse: float = 0.0
     scene_cut: bool = False
     note: str = ""
+    ball_angle_rad: float | None = None
+    ball_radius_norm: float | None = None
+    rotor_angle_rad: float | None = None
+    predicted_drop_angle_rad: float | None = None
+    predicted_landing_angle_rad: float | None = None
+    predicted_path_angles: tuple[float, ...] = ()
+    pre_lock_alert: bool = False
+    converged: bool = False
+    lock_block_reason: str = ""
+    tracker_backend: str = "classic"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -138,6 +150,20 @@ class SimulatorSnapshot:
             "audio_impulse": round(self.audio_impulse, 3),
             "scene_cut": self.scene_cut,
             "note": self.note,
+            "ball_angle_rad": round(self.ball_angle_rad, 4) if self.ball_angle_rad is not None else None,
+            "ball_radius_norm": round(self.ball_radius_norm, 3) if self.ball_radius_norm is not None else None,
+            "rotor_angle_rad": round(self.rotor_angle_rad, 4) if self.rotor_angle_rad is not None else None,
+            "predicted_drop_angle_rad": round(self.predicted_drop_angle_rad, 4)
+            if self.predicted_drop_angle_rad is not None
+            else None,
+            "predicted_landing_angle_rad": round(self.predicted_landing_angle_rad, 4)
+            if self.predicted_landing_angle_rad is not None
+            else None,
+            "predicted_path_angles": [round(a, 4) for a in self.predicted_path_angles],
+            "pre_lock_alert": self.pre_lock_alert,
+            "converged": self.converged,
+            "lock_block_reason": self.lock_block_reason,
+            "tracker_backend": self.tracker_backend,
         }
 
 
