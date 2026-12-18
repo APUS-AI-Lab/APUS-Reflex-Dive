@@ -374,6 +374,30 @@ async function run(){
  await voice.click();
  await wait();
  assert.equal(requests.at(-1).body.action,"voice_toggle");
+ const beforeVoiceSetup = requests.length;
+ const scrolled = [];
+ $("permList").querySelector = selector => {
+   assert.equal(selector, "[data-voice-setup]");
+   const row = $("permList").options.findLast(item => Object.hasOwn(item.dataset,"voiceSetup"));
+   return row && {scrollIntoView: () => scrolled.push(row)};
+ };
+ for (const [entry, runtime] of [[voice,false], [$("btnVoiceToggle"),true]]) {
+   st.permissions = {voice_runtime:runtime, local_whisper:false};
+   await window.refresh();
+   $("permDisclosure").open = false;
+   const previousScrolls = scrolled.length;
+   const target = $("selTargetWindow").value;
+   $("selTargetWindow").value = "";
+   await entry.click();
+   assert.equal($("appShell").dataset.view,"settings");
+   assert.equal($("permDisclosure").open,true);
+   assert.equal(scrolled.length,previousScrolls+1);
+   assert.equal(requests.length,beforeVoiceSetup);
+   $("btnBackHome").click();
+   $("selTargetWindow").value = target;
+ }
+ st.permissions = {voice_runtime:true, local_whisper:true};
+ await window.refresh();
  modes[2].click();
  $("taskPointer").value="foreground";
  document.hidden=true;
