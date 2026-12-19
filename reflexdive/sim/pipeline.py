@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -57,7 +58,11 @@ def _annotate_keyframe(
 
     # 2. Dashed predicted future ball trajectory arc & drop-point crosshair projected into camera view
     if snap.predicted_path_angles and len(snap.predicted_path_angles) >= 2:
-        r_arc = snap.ball_radius_norm if (snap.ball_radius_norm and 0.65 <= snap.ball_radius_norm <= 1.12) else 0.96
+        r_arc = (
+            snap.ball_radius_norm
+            if (snap.ball_radius_norm and 0.65 <= snap.ball_radius_norm <= 1.12)
+            else 0.96
+        )
         arc_pts = [geom.outer_track.polar_to_image(ang, r_arc) for ang in snap.predicted_path_angles]
         arc_col = (249, 115, 22) if snap.locked else (250, 204, 21)
         _draw_dashed_polyline(draw, arc_pts, fill=arc_col, width=3, dash_stride=2)
@@ -95,7 +100,9 @@ class VideoPredictionPipeline:
         coreml_model_path: str | Path | None = None,
     ):
         self.simulator: WorldSimulator = simulator if simulator is not None else RouletteSimulator()
-        self.normalizer = normalizer if normalizer is not None else ViewNormalizer()
+        self.normalizer = (
+            normalizer if normalizer is not None else ViewNormalizer(motion=tracker_mode == "motion")
+        )
         self.reflex_client = reflex_client
         self.use_reflex = bool(use_reflex and reflex_client is not None)
         self.calibration_frames = max(6, calibration_frames)
@@ -199,7 +206,8 @@ class VideoPredictionPipeline:
         if not self.use_reflex or self.reflex_client is None:
             return None
         criteria: dict[str, str] = {"UNKNOWN": "Ball pocket number cannot be read clearly"}
-        for num in EUROPEAN_WHEEL:
+        wheel = self.simulator.wheel if isinstance(self.simulator, RouletteSimulator) else EUROPEAN_WHEEL
+        for num in wheel:
             criteria[str(num)] = f"Ball is resting inside pocket {pocket_label(num)}"
         questions = {
             "settled_pocket": {
@@ -210,7 +218,7 @@ class VideoPredictionPipeline:
         }
         try:
             resp = self.reflex_client.ask(
-                state={"task": "Read final settled European roulette pocket number from the end frame."},
+                state={"task": "Read final settled roulette pocket number from the end frame."},
                 questions=questions,
                 images=[encode_image_data_url(frame, max_edge=1024, jpeg_quality=82)],
             )
@@ -259,7 +267,9 @@ class VideoPredictionPipeline:
         init_n = min(len(frames), self.calibration_frames)
         geom = self.normalizer.calibrate_from_window([img for _, img in frames[:init_n]])
         active_detector, use_vision = self._resolve_tracker_options()
-        tracker = RouletteFrameTracker(geom, detector=active_detector, use_vision=use_vision)
+        tracker = RouletteFrameTracker(
+            geom, detector=active_detector, use_vision=use_vision, motion=self.tracker_mode == "motion"
+        )
 
         timeline: list[SimulatorSnapshot] = []
         scene_cuts: list[float] = []
@@ -280,8 +290,12 @@ class VideoPredictionPipeline:
                 not recal_active
                 and self.simulator.locked_snapshot() is None
                 and isinstance(self.simulator, RouletteSimulator)
-                and idx >= last_auto_recal_idx + 45
-                and len(self.simulator._ball_pts) < 4
+                and idx >= last_auto_recal_idx + (18 if self.tracker_mode == "motion" else 45)
+                and (
+                    last_geom.method == "centered_fallback"
+                    if self.tracker_mode == "motion"
+                    else len(self.simulator._ball_pts) < 4
+                )
                 and idx >= 18
             ):
                 new_geom = self.normalizer.calibrate_from_window([f[1] for f in frames[idx - 18 : idx]])
@@ -313,23 +327,7 @@ class VideoPredictionPipeline:
                         r_obs = tracker.observe_frame(r_t, r_idx, r_img, audio=r_af)
                         # Suppress repeated cut flag on replay
                         if r_obs.scene_cut:
-                            r_obs = FrameObservation(
-                                t=r_obs.t,
-                                frame_index=r_obs.frame_index,
-                                ball_angle=r_obs.ball_angle,
-                                ball_radius_norm=r_obs.ball_radius_norm,
-                                ball_confidence=r_obs.ball_confidence,
-                                rotor_angle=r_obs.rotor_angle,
-                                rotor_confidence=r_obs.rotor_confidence,
-                                audio_rms=r_obs.audio_rms,
-                                audio_hf_ratio=r_obs.audio_hf_ratio,
-                                audio_impulse=r_obs.audio_impulse,
-                                audio_cadence_hz=r_obs.audio_cadence_hz,
-                                scene_cut=False,
-                                geom_confidence=r_obs.geom_confidence,
-                                ball_xy=r_obs.ball_xy,
-                                rotor_zero_xy=r_obs.rotor_zero_xy,
-                            )
+                            r_obs = replace(r_obs, scene_cut=False)
                         last_snap = self.simulator.step(r_obs)
                     recal_buffer = []
                     if last_snap is not None:

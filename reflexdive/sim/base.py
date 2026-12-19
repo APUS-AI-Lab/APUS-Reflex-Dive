@@ -28,6 +28,8 @@ class FrameObservation:
     rotor_zero_xy: tuple[float, float] | None = None
     tracker_backend: str = "classic"
 
+    wheel_pockets: int = 0
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -151,7 +153,9 @@ class SimulatorSnapshot:
             "scene_cut": self.scene_cut,
             "note": self.note,
             "ball_angle_rad": round(self.ball_angle_rad, 4) if self.ball_angle_rad is not None else None,
-            "ball_radius_norm": round(self.ball_radius_norm, 3) if self.ball_radius_norm is not None else None,
+            "ball_radius_norm": round(self.ball_radius_norm, 3)
+            if self.ball_radius_norm is not None
+            else None,
             "rotor_angle_rad": round(self.rotor_angle_rad, 4) if self.rotor_angle_rad is not None else None,
             "predicted_drop_angle_rad": round(self.predicted_drop_angle_rad, 4)
             if self.predicted_drop_angle_rad is not None

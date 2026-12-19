@@ -21,6 +21,8 @@ from ..mac.overlay import notify_macos
 from ..mac.stream import WindowStream
 from ..types import WindowInfo
 from .base import FrameObservation, LockSnapshot, SimulatorSnapshot, WorldSimulator
+from .browser_feed import BrowserFrameFeed
+from .clip import ShotDetector
 from .coreml_detector import RouletteObjectDetector, get_shared_coreml_detector
 from .pipeline import _annotate_keyframe, _encode_preview_jpg
 from .roulette import RouletteParams, RouletteSimulator
@@ -66,6 +68,7 @@ class LiveWindowPredictor:
         capture_audio: bool = True,
         crop_box: tuple[float, float, float, float] | None = None,
         notify_on_lock: bool = False,
+        full_view: bool = False,
         tracker_mode: str = "auto",
         detector: RouletteObjectDetector | None = None,
         coreml_model_path: str | None = None,
@@ -79,17 +82,24 @@ class LiveWindowPredictor:
         self.simulator: WorldSimulator = (
             RouletteSimulator(self.params) if plugin_id == "roulette" else SIMULATOR_PLUGINS[plugin_id]()
         )
-        self.normalizer = normalizer if normalizer is not None else ViewNormalizer()
+        self.normalizer = (
+            normalizer if normalizer is not None else ViewNormalizer(motion=tracker_mode == "motion")
+        )
         self.reflex_client = reflex_client
         self.use_reflex = bool(use_reflex and reflex_client is not None)
         self.fps = max(10, min(60, int(fps)))
         self.capture_audio = bool(capture_audio)
         self.crop_box = crop_box
         self.notify_on_lock = notify_on_lock
+        self.full_view = full_view
+        self._view_ended = False
+        self._waiting_for_motion = False
+        self._waiting_for_view = False
         self.tracker_mode = tracker_mode.strip().lower()
         self.detector = detector
         self.coreml_model_path = coreml_model_path
         self._frame_source = frame_source
+        self.browser_feed = frame_source if isinstance(frame_source, BrowserFrameFeed) else None
 
         self._lock = threading.Lock()
         self._stop_evt = threading.Event()
@@ -101,7 +111,9 @@ class LiveWindowPredictor:
         self._geometry: DualEllipseGeometry | None = None
         self._latest_snap: SimulatorSnapshot | None = None
         self._latest_lock: LockSnapshot | None = None
+        self._lock_frame: SimulatorSnapshot | None = None
         self._latest_preview: str = ""
+        self._preview_size: tuple[int, int] | None = None
         self._history: list[dict[str, Any]] = []
         self._frames_processed = 0
 
@@ -117,6 +129,8 @@ class LiveWindowPredictor:
 
     def stop(self) -> None:
         self._stop_evt.set()
+        if self.browser_feed is not None:
+            self.browser_feed.close()
         stream = self._stream
         if stream is not None:
             try:
@@ -166,6 +180,13 @@ class LiveWindowPredictor:
             settled_since: float | None = None
             last_preview_at = 0.0
             frame_idx = 0
+            shot = ShotDetector()
+            last_size = None
+            previous_t = None
+            last_picture = None
+            last_change = 0.0
+            recovery_frames: list[Image.Image] = []
+            full_view_detector = ViewNormalizer(motion=True)
 
             while not self._stop_evt.is_set():
                 if self._frame_source is not None:
@@ -183,6 +204,84 @@ class LiveWindowPredictor:
                     raw_img = sf.frame.image
                     pcm, rate = stream.recent_audio_pcm(max_seconds=2.5)
 
+                resized = last_size is not None and raw_img.size != last_size
+                last_size = raw_img.size
+                gap = previous_t is not None and t_rel - previous_t > 1.0
+                previous_t = t_rel
+                restart = resized or (self.browser_feed is not None and gap)
+                if self.full_view and self.tracker_mode == "motion" and self.browser_feed is not None:
+                    # 某些播放器即使暂停，仍会不断交付相同的窗口截图。
+                    picture = raw_img.resize((96, 72), Image.Resampling.BILINEAR).convert("L").tobytes()
+                    if picture != last_picture or restart:
+                        last_picture = picture
+                        last_change = t_rel
+                    still = t_rel - last_change >= 1.2
+                    if still != self._waiting_for_motion:
+                        restart = True
+                        with self._lock:
+                            self._waiting_for_motion = still
+                            if self._lock_frame is None:
+                                self._latest_snap = None
+                                self._geometry = None
+                    if still:
+                        frame_idx += 1
+                        with self._lock:
+                            self._frames_processed = frame_idx
+                        continue
+                if self.full_view:
+                    cut = shot.changed(raw_img)
+                    if cut and self.browser_feed is None:
+                        with self._lock:
+                            self._view_ended = True
+                        break
+
+                    # 网页加载、报错和刷新都会造成画面突变，窗口仍然是原来的窗口。
+                    if cut or restart:
+                        recovery_frames.clear()
+                        restart = True
+                        if cut and (self._lock_frame or (geom and geom.method == "moving_pockets")):
+                            with self._lock:
+                                self._waiting_for_view = True
+                    if self._waiting_for_view:
+                        # 已经看到过全景。确认数字环重新出现后再刷新左屏，避免播放特写。
+                        recovery_frames.append(self._crop(raw_img))
+                        if len(recovery_frames) >= 16:
+                            candidate = full_view_detector.calibrate_from_window(recovery_frames)
+                            recovery_frames.clear()
+                            if candidate.method == "moving_pockets":
+                                with self._lock:
+                                    self._waiting_for_view = False
+                                restart = True
+                        if self._waiting_for_view:
+                            frame_idx += 1
+                            with self._lock:
+                                self._frames_processed = frame_idx
+                                if self._lock_frame is None:
+                                    self._latest_snap = None
+                                    self._geometry = None
+                            continue
+                    # 锁定后只刷新左侧全景，尺寸变化也不会重算右侧结果。
+                    if self._lock_frame is not None:
+                        preview = _encode_preview_jpg(raw_img, max_edge=640)
+                        frame_idx += 1
+                        with self._lock:
+                            self._preview_size = raw_img.size
+                            self._latest_preview = preview
+                            self._frames_processed = frame_idx
+                        continue
+                if restart:
+                    # 不把中断前的轨迹、坐标或时间间隔用于新的测速。
+                    tracker = None
+                    geom = None
+                    calib_buf.clear()
+                    recal_buf.clear()
+                    recal_active = False
+                    last_preview_at = 0.0
+                    if self._lock_frame is None:
+                        self.simulator.reset()
+                        with self._lock:
+                            self._geometry = None
+                            self._latest_snap = None
                 img = self._crop(raw_img)
                 afeat = AudioFrameFeatures()
                 if pcm and rate > 0:
@@ -200,7 +299,7 @@ class LiveWindowPredictor:
                         use_vision = False
                         if self.tracker_mode == "vision":
                             use_vision = True
-                        elif self.tracker_mode != "classic":
+                        elif self.tracker_mode not in ("classic", "motion"):
                             active_det = (
                                 self.detector
                                 if (self.detector is not None and self.detector.available)
@@ -208,15 +307,29 @@ class LiveWindowPredictor:
                             )
                             if active_det is None and self.tracker_mode == "auto":
                                 use_vision = True
-                        tracker = RouletteFrameTracker(geom, detector=active_det, use_vision=use_vision)
+                        tracker = RouletteFrameTracker(
+                            geom,
+                            detector=active_det,
+                            use_vision=use_vision,
+                            motion=self.tracker_mode == "motion",
+                        )
+                        if self.tracker_mode == "motion" and geom.method == "centered_fallback":
+                            tracker = None
+                            calib_buf.clear()
                         with self._lock:
                             self._geometry = geom
                     now_m = time.monotonic()
-                    if now_m - last_preview_at >= 0.25:
-                        with self._lock:
-                            self._latest_preview = _encode_preview_jpg(img)
-                            self._frames_processed = frame_idx
+                    preview = None
+                    if now_m - last_preview_at >= (0.05 if self.full_view else 0.25):
+                        preview = _encode_preview_jpg(
+                            raw_img if self.full_view else img, max_edge=640 if self.full_view else 420
+                        )
                         last_preview_at = now_m
+                    with self._lock:
+                        if preview:
+                            self._preview_size = raw_img.size if self.full_view else img.size
+                            self._latest_preview = preview
+                        self._frames_processed = frame_idx + 1
                     frame_idx += 1
                     continue
 
@@ -254,6 +367,8 @@ class LiveWindowPredictor:
                     }
                     with self._lock:
                         self._latest_lock = locked
+                        self._lock_frame = snap
+                        self._latest_snap = snap
                         self._history.insert(0, entry)
                         self._history = self._history[:20]
                     if self.notify_on_lock:
@@ -264,7 +379,7 @@ class LiveWindowPredictor:
                         )
 
                 # Auto-reset for continuous multi-spin YouTube playlists after settled hold
-                if snap.phase == "settled":
+                if snap.phase == "settled" and not self.full_view:
                     if settled_since is None:
                         settled_since = t_rel
                     elif (
@@ -277,25 +392,36 @@ class LiveWindowPredictor:
                         with self._lock:
                             self._spin_count += 1
                             self._latest_lock = None
+                            self._lock_frame = None
+                            self._latest_snap = None
+                        frame_idx += 1
+                        continue
                 else:
                     settled_since = None
 
                 now_m = time.monotonic()
                 preview_url = None
-                if (now_m - last_preview_at >= 0.18 or locked is not None) and geom is not None:
-                    preview_url = _encode_preview_jpg(_annotate_keyframe(img, geom, snap))
+                interval = 0.05 if self.full_view else 0.18
+                if (now_m - last_preview_at >= interval or locked is not None) and geom is not None:
+                    preview_url = _encode_preview_jpg(
+                        raw_img if self.full_view else _annotate_keyframe(img, geom, snap),
+                        max_edge=640 if self.full_view else 420,
+                    )
                     last_preview_at = now_m
 
                 with self._lock:
                     self._latest_snap = snap
                     self._frames_processed = frame_idx + 1
                     if preview_url:
+                        self._preview_size = raw_img.size if self.full_view else img.size
                         self._latest_preview = preview_url
                 frame_idx += 1
         except Exception as exc:
             with self._lock:
                 self._error = f"{type(exc).__name__}: {exc}"
         finally:
+            if self.browser_feed is not None:
+                self.browser_feed.close()
             if stream is not None:
                 try:
                     stream.close()
@@ -317,9 +443,14 @@ class LiveWindowPredictor:
                     "label": self.window.display_label,
                 },
                 "spin_count": self._spin_count,
+                "preview_size": self._preview_size,
+                "view_ended": self._view_ended,
+                "waiting_for_view": self._waiting_for_view,
+                "waiting_for_motion": self._waiting_for_motion,
                 "frames_processed": self._frames_processed,
                 "geometry": self._geometry.to_dict() if self._geometry else None,
                 "snapshot": self._latest_snap.to_dict() if self._latest_snap else None,
+                "lock_frame": self._lock_frame.to_dict() if self._lock_frame else None,
                 "locked_prediction": self._latest_lock.to_dict() if self._latest_lock else None,
                 "preview": self._latest_preview,
                 "history": list(self._history),
