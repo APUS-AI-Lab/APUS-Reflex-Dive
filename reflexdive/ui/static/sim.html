@@ -1,282 +1,132 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>APUS Reflex Dive — World-Model Video Prediction Lab</title>
-  <style>
-    :root {
-      --bg: #07111a;
-      --panel: #0d1b28;
-      --panel2: #122436;
-      --border: rgba(148, 163, 184, 0.18);
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --cyan: #38bdf8;
-      --emerald: #22c55e;
-      --coral: #f97316;
-      --red: #ef4444;
-      --amber: #f59e0b;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-      background: radial-gradient(circle at top right, #0f2940 0%, var(--bg) 60%);
-      color: var(--text);
-      min-height: 100vh;
-    }
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 22px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(7, 17, 26, 0.85);
-      backdrop-filter: blur(12px);
-      position: sticky;
-      top: 0;
-      z-index: 20;
-    }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
-    .pill {
-      font-size: 11px; padding: 3px 9px; border-radius: 999px;
-      background: rgba(56, 189, 248, 0.14); color: var(--cyan);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-    }
-    .toolbar {
-      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-      padding: 12px 22px; border-bottom: 1px solid var(--border);
-      background: rgba(13, 27, 40, 0.72);
-    }
-    button, select, input[type="file"] {
-      font: inherit; color: var(--text); background: var(--panel2);
-      border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px;
-      font-size: 13px; cursor: pointer;
-    }
-    button.primary {
-      background: linear-gradient(135deg, #0284c7, #0ea5e9); border-color: #38bdf8; font-weight: 600;
-    }
-    button.accent {
-      background: linear-gradient(135deg, #ea580c, #f97316); border-color: #fb923c; font-weight: 600;
-    }
-    button:disabled { opacity: 0.5; cursor: wait; }
-    .grid {
-      display: grid; grid-template-columns: 1.08fr 1fr; gap: 16px;
-      padding: 16px 22px; max-width: 1480px; margin: 0 auto;
-    }
-    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
-    .card {
-      background: var(--panel); border: 1px solid var(--border);
-      border-radius: 14px; padding: 14px 16px;
-    }
-    .card h2 {
-      margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--muted);
-      display: flex; align-items: center; justify-content: space-between;
-    }
-    .stage-wrap {
-      position: relative; width: 100%; aspect-ratio: 4 / 3;
-      background: #040a10; border-radius: 10px; overflow: hidden;
-      border: 1px solid var(--border);
-    }
-    .stage-wrap video, .stage-wrap canvas {
-      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
-    }
-    #overlayCanvas { cursor: crosshair; }
-    .scrubber {
-      display: flex; align-items: center; gap: 10px; margin-top: 10px;
-    }
-    .scrubber input[type="range"] { flex: 1; accent-color: var(--cyan); }
-    .lock-banner {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 12px 14px; border-radius: 12px; margin-bottom: 12px;
-      background: rgba(15, 23, 42, 0.8); border: 1px solid var(--border);
-    }
-    .lock-banner.prelock {
-      background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(234, 88, 12, 0.14));
-      border-color: rgba(251, 191, 36, 0.78);
-      animation: pulseAmber 1.2s ease-in-out infinite;
-    }
-    @keyframes pulseAmber {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.25); }
-      50% { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0.0); }
-    }
-    .lock-banner.locked {
-      background: linear-gradient(135deg, rgba(220, 38, 38, 0.24), rgba(249, 115, 22, 0.18));
-      border-color: rgba(249, 115, 22, 0.8);
-      box-shadow: 0 0 18px rgba(249, 115, 22, 0.18);
-    }
-    .lock-banner.hit {
-      background: linear-gradient(135deg, rgba(22, 163, 74, 0.28), rgba(14, 165, 233, 0.15));
-      border-color: rgba(34, 197, 94, 0.78);
-    }
-    .legend-bar {
-      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center;
-      font-size: 11px; color: var(--muted); margin-top: 8px; padding: 6px 10px;
-      background: rgba(15, 23, 42, 0.55); border-radius: 8px; border: 1px solid var(--border);
-    }
-    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
-    .dash-swatch { width: 16px; height: 0; border-top: 2px dashed currentColor; display: inline-block; }
-    .board-head {
-      display: flex; align-items: center; justify-content: space-between;
-      font-size: 12px; color: var(--muted); margin: 10px 0 6px; padding-bottom: 4px;
-      border-bottom: 1px solid var(--border);
-    }
-    .top5-row.primary-row {
-      background: rgba(249, 115, 22, 0.12); border: 1px solid rgba(249, 115, 22, 0.42);
-      border-radius: 8px; padding: 4px 6px;
-    }
-    .hist-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 180px; overflow-y: auto; }
-    .hist-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 6px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border);
-      font-size: 12px;
-    }
-    .big-num {
-      min-width: 58px; height: 58px; border-radius: 12px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 26px; font-weight: 800; background: #1e293b; border: 2px solid var(--border);
-    }
-    .big-num.red { background: #b91c1c; border-color: #f87171; }
-    .big-num.black { background: #111827; border-color: #94a3b8; }
-    .big-num.green { background: #15803d; border-color: #4ade80; }
-    .top5-list { display: flex; flex-direction: column; gap: 7px; margin: 10px 0 12px; }
-    .top5-row {
-      display: grid; grid-template-columns: 32px 76px 1fr 58px; gap: 8px; align-items: center;
-      font-size: 13px;
-    }
-    .bar-bg { height: 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); overflow: hidden; }
-    .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--cyan), var(--coral)); }
-    .badge-col {
-      display: inline-flex; align-items: center; justify-content: center;
-      padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 12px;
-    }
-    .badge-col.red { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
-    .badge-col.black { background: rgba(148, 163, 184, 0.2); color: #e2e8f0; }
-    .badge-col.green { background: rgba(34, 197, 94, 0.25); color: #86efac; }
-    .metrics {
-      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px;
-    }
-    .metric {
-      background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
-    }
-    .metric .k { font-size: 11px; color: var(--muted); }
-    .metric .v { font-size: 15px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-    .sliders {
-      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 16px; margin-top: 10px;
-    }
-    .slider-item label {
-      display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px;
-    }
-    .slider-item input[type="range"] { width: 100%; accent-color: var(--coral); }
-    .twin-wrap {
-      display: flex; justify-content: center; align-items: center;
-      background: radial-gradient(circle, #0e2436 0%, #061019 72%);
-      border-radius: 10px; border: 1px solid var(--border); padding: 8px;
-    }
-    table.bench {
-      width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px;
-    }
-    table.bench th, table.bench td {
-      padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right;
-    }
-    table.bench th:first-child, table.bench td:first-child { text-align: left; }
-    .muted { color: var(--muted); font-size: 12px; }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>轮盘落点预测 · APUS Reflex Dive</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="sim.css">
 </head>
 <body>
+<main id="studio">
   <header>
     <div class="brand">
-      <span>⚡ APUS Reflex Dive</span>
-      <span class="pill">World-Model Video Trajectory Predictor · Multi-Angle + TOP-5</span>
+      <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.4">
+        <circle cx="16" cy="16" r="12" stroke-dasharray="57 20" transform="rotate(-48 16 16)"/>
+        <circle cx="16" cy="16" r="7" stroke-dasharray="32 12" transform="rotate(48 16 16)"/>
+        <circle cx="16" cy="16" r="2" fill="currentColor"/><circle cx="12" cy="4.7" r="2" fill="currentColor"/>
+      </svg>
+      <strong>APUS <span>Reflex Dive</span></strong><i></i><h1>轮盘落点预测</h1>
     </div>
-    <div class="muted" id="statusLine">就绪 · 严格因果模式（绝不偷看锁定后帧）</div>
+    <div class="tools">
+      <input type="file" id="fileInput" accept=".mp4,.mov,.m4v,.webm,.avi,.mkv" hidden>
+      <button class="open" id="openBtn"><svg viewBox="0 0 24 24"><path d="M3 17V5h7l2 3h9v9M3 19l2-8h17l-2 8Z"/></svg>打开视频</button>
+      <button id="settingsBtn" aria-controls="settings" aria-expanded="false">
+        <svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="17" r="2.2"/></svg>分析设置
+      </button>
+      <button id="fullBtn" title="切换全屏" aria-label="切换全屏"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+    </div>
   </header>
-
+  <section id="player" aria-label="轮盘实拍与预测对照">
+    <div class="screens">
+      <section class="screen source">
+        <h2><span><b class="dot"></b><span id="sourceTitle">实拍全景</span></span><span class="source-tools">
+          <span id="sourceTag">等待输入</span>
+          <button id="shareBtn" hidden>共享窗口或标签页</button>
+          <button id="liveStopBtn" hidden>停止监控</button>
+        </span></h2>
+        <div class="stage-wrap">
+          <div id="media">
+            <video id="videoEl" muted playsinline preload="auto"></video>
+            <canvas id="frameCanvas" width="480" height="360" hidden></canvas>
+            <canvas id="overlayCanvas" width="480" height="360"></canvas>
+          </div>
+          <span id="sourceStatus"></span>
+          <div id="empty">
+            <svg viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round">
+              <path d="M7 20V9h12m26 0h12v11m0 24v11H45m-26 0H7V44"/><circle cx="32" cy="32" r="16"/>
+              <path d="m29 26 9 6-9 6Z" fill="currentColor"/>
+            </svg>
+            <strong id="emptyTitle">拖入本地视频</strong>
+            <span id="emptyHint">要拖入整个播放窗口，请使用桌面版。</span>
+            <div class="source-actions">
+              <button id="chooseBtn">选择视频</button>
+              <button id="desktopGuide" aria-haspopup="dialog" hidden>如何拖入窗口</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="screen twin" id="prediction">
+        <h2><span><svg viewBox="0 0 24 24"><path d="M1 12h5l3-8 5 16 4-10 2 2h3"/></svg>轨迹预测</span><span id="phasePill">等待画面</span></h2>
+        <div id="scene">
+          <canvas id="wheelCanvas" width="1500" height="1125" aria-label="根据球和零号格的轨迹模拟轮盘"></canvas>
+          <div id="lockBanner" aria-live="polite">
+            <div id="primaryNum">–</div>
+            <div class="state">
+              <strong id="lockTitle">等待发球</strong>
+              <div id="lockSub">等待视频</div>
+              <div id="meter"><i></i></div>
+            </div>
+          </div>
+          <div class="speeds">
+            <span>球速 <strong id="mBall">—</strong> 转/秒</span>
+            <span>盘速 <strong id="mRotor">—</strong> 转/秒</span>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="scrubber">
+      <button id="playBtn" title="播放或暂停（空格键）" aria-label="播放" disabled>
+        <svg viewBox="0 0 24 24"><path id="playIcon" fill="currentColor" stroke="none" d="M7 4l13 8-13 8Z"/></svg>
+      </button>
+      <button id="restartBtn" title="从头播放" aria-label="从头播放" disabled>
+        <svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 4v7h7"/></svg>
+      </button>
+      <span id="timeLabel">00:00</span>
+      <input id="timeSlider" aria-label="播放位置" type="range" min="0" max="100" value="0" disabled>
+      <span id="duration">00:00</span>
+      <select id="speed" aria-label="播放速度"><option value=".5">0.5×</option><option selected value="1">1.0×</option><option value="1.5">1.5×</option><option value="2">2.0×</option></select>
+    </div>
+  </section>
+  <footer>
+    <div class="muted" role="status" id="statusLine">支持欧式单零和美式双零轮盘。默认在本机分析，预测可能与实际落点不同。</div>
+    <label><input type="checkbox" id="soundToggle"> 锁定提示音</label>
+  </footer>
+  <section id="settings" hidden>
+    <h3>视频与预测参数</h3>
+    <p class="muted">每次分析一局，从全景开始，遇到明显切镜会自动截断。原片如果缓慢推近，请把时长缩短到特写之前。</p>
+  <div class="toolbar">
+    <label>起点（秒） <input type="number" id="startSec" min="0" step="0.1" value="0"></label>
+    <label>时长（秒） <input type="number" id="clipSec" min="0.1" max="30" step="0.1" value="30"></label>
+    <button class="primary" id="runBtn">重新分析</button>
+    <button id="calibBtn" title="依次点击左侧轮盘外轨的上、右、下、左四点">手动 4 点标定</button>
+  </div>
   <div class="toolbar">
     <select id="presetSelect" title="选择多角度合成测试视频">
-      <option value="overhead_90">多角度演示：俯拍 90° (Overhead)</option>
-      <option value="oblique_45" selected>多角度演示：斜拍 45° + 高度视差 (Oblique)</option>
-      <option value="steep_30">多角度演示：低角 30° 侧拍 + 视差 (Steep)</option>
-      <option value="camera_cut">多角度演示：中途切机位 35°→80° (Camera Cut)</option>
+      <option selected value="file">本地实拍视频</option>
+      <option value="overhead_90">模拟轮盘 · 俯拍 90°</option>
+      <option value="oblique_45">模拟轮盘 · 斜拍 45°</option>
+      <option value="steep_30">模拟轮盘 · 侧拍 30°</option>
+      <option value="camera_cut">模拟轮盘 · 35° 切至 80°</option>
     </select>
     <input id="seedInput" type="number" value="42" min="1" max="99999" style="width:82px" title="随机种子" />
-    <label class="muted" style="display:flex;align-items:center;gap:6px">
-      上传视频(MP4/MOV):
-      <input id="fileInput" type="file" accept="video/mp4,video/quicktime,video/webm" />
-    </label>
     <select id="cropSelect" title="画面裁切区域">
-      <option value="full">画面区域：整帧</option>
-      <option value="left_half">画面区域：左半屏（适配左右分屏演示视频）</option>
+      <option value="full">分析整幅画面</option>
+      <option value="left_half">仅分析左侧 52%（保留全景）</option>
     </select>
     <select id="trackerSelect" title="球与0格检测后端">
-      <option value="auto" selected>检测器：自动（方案A CoreML → 方案B Vision）</option>
-      <option value="vision">检测器：方案B · Apple Vision 零样本追踪</option>
-      <option value="coreml">检测器：方案A · CoreML YOLOv8n (2类)</option>
-      <option value="classic">检测器：经典像素规则（基线对照）</option>
+      <option value="motion" selected>实拍追踪 · 自动定位数字环</option>
+      <option value="auto">自动选择 CoreML 或 Apple Vision</option>
+      <option value="vision">Apple Vision 追踪</option>
+      <option value="coreml">CoreML 追踪</option>
+      <option value="classic">经典像素追踪</option>
     </select>
-    <label class="muted" style="display:flex;align-items:center;gap:5px">
-      <input id="soundToggle" type="checkbox" checked />
-      锁定提示音
-    </label>
     <label class="muted" style="display:flex;align-items:center;gap:5px">
       <input id="useReflex" type="checkbox" />
-      启用 APUS-Reflex 门控与停球读数
+      将关键帧发给已配置的 APUS-Reflex 辅助判断
     </label>
-    <button class="primary" id="runBtn">运行因果模拟与预测</button>
-    <button class="accent" id="benchBtn">运行 4 角度固定基线评测</button>
-    <button id="calibBtn" title="在左侧视频上点 4 个外轨参考点手动覆写椭圆">手动 4 点标定 (0/4)</button>
+    <button class="accent" id="benchBtn">评测四种模拟机位</button>
   </div>
-  <div class="toolbar" style="background:rgba(15,35,54,0.85)">
-    <span class="pill" style="background:rgba(239,68,68,0.18);color:#fca5a5;border-color:rgba(239,68,68,0.45)">🔴 YouTube / 浏览器窗口实时预测</span>
-    <select id="windowSelect" style="min-width:260px">
-      <option value="">正在读取已打开的 macOS 窗口...</option>
-    </select>
-    <button id="refreshWinBtn">刷新窗口</button>
-    <button class="accent" id="liveStartBtn">开始实时监控预测</button>
-    <button id="liveStopBtn" disabled>停止实时监控</button>
-    <span class="muted" id="liveInfo">打开 Chrome/Safari 播放 YouTube 轮盘视频，选择对应窗口即可实时追踪与倒数锁定</span>
-  </div>
-
-  <div class="grid">
-    <!-- Left Column: Video / Tracking Overlay + Parameter Controls -->
-    <div style="display:flex;flex-direction:column;gap:14px">
-      <div class="card">
-        <h2>
-          <span>📹 视频输入与双椭圆视角归一化追踪</span>
-          <span id="geomBadge" class="pill">等待运行</span>
-        </h2>
-        <div class="stage-wrap">
-          <video id="videoEl" muted playsinline style="display:none"></video>
-          <canvas id="frameCanvas" width="480" height="360"></canvas>
-          <canvas id="overlayCanvas" width="480" height="360"></canvas>
-        </div>
-        <div class="legend-bar">
-          <span class="legend-item" style="color:#38bdf8"><span class="dash-swatch"></span>外轨拟合</span>
-          <span class="legend-item" style="color:#22c55e"><span class="dash-swatch"></span>内盘拟合</span>
-          <span class="legend-item" style="color:#facc15"><span class="dash-swatch"></span>预测未来轨迹</span>
-          <span class="legend-item" style="color:#ef4444"><b>✕</b> 预计落槽</span>
-          <span class="legend-item" style="color:#f97316"><b>●</b> 球位</span>
-          <span class="legend-item" style="color:#4ade80"><b>◎</b> 0格</span>
-        </div>
-        <div class="scrubber">
-          <button id="playBtn">▶ 播放</button>
-          <input id="timeSlider" type="range" min="0" max="100" value="0" />
-          <span id="timeLabel" class="muted" style="min-width:94px;text-align:right">0.00s / 0.00s</span>
-        </div>
-        <div class="metrics">
-          <div class="metric"><div class="k">球速 (rev/s)</div><div class="v" id="mBall">—</div></div>
-          <div class="metric"><div class="k">转盘速 (rev/s)</div><div class="v" id="mRotor">—</div></div>
-          <div class="metric"><div class="k">轨迹残差 RMSE</div><div class="v" id="mRmse">—</div></div>
-          <div class="metric"><div class="k">音频能量 / 冲击</div><div class="v" id="mAudio">—</div></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>
-          <span>🎛️ 物理模拟器实时调参（修改后点击“运行”即时重算）</span>
-          <span class="muted" id="fitParamsNote">在线拟合中</span>
-        </h2>
         <div class="sliders">
           <div class="slider-item">
             <label><span>滚动阻力 c0 (rad/s²)</span><b id="v_c0">0.42</b></label>
@@ -287,7 +137,7 @@
             <input id="p_c1" type="range" min="0.000" max="0.060" step="0.001" value="0.015" />
           </div>
           <div class="slider-item">
-            <label><span>跌落阈值 ω_drop (rad/s)</span><b id="v_omega_drop">2.40</b></label>
+            <label><span>落轨速度上限（弧度/秒）</span><b id="v_omega_drop">2.40</b></label>
             <input id="p_omega_drop" type="range" min="1.20" max="4.20" step="0.05" value="2.40" />
           </div>
           <div class="slider-item">
@@ -299,783 +149,38 @@
             <input id="p_bounce_mean_pockets" type="range" min="-5.0" max="5.0" step="0.1" value="0.0" />
           </div>
           <div class="slider-item">
-            <label><span>弹跳方差 σ (格)</span><b id="v_bounce_std_pockets">1.25</b></label>
+            <label><span>弹跳标准差 σ (格)</span><b id="v_bounce_std_pockets">1.25</b></label>
             <input id="p_bounce_std_pockets" type="range" min="0.30" max="3.50" step="0.05" value="1.25" />
           </div>
         </div>
-      </div>
+
+    <h3>轨迹与候选号码</h3>
+    <div class="toolbar">
+      <label><input type="checkbox" id="overlayToggle"> 显示追踪标记</label>
+      <span id="geomBadge"></span><span id="fitParamsNote"></span><span id="mRmse"></span>
+      <span id="mAudio"></span><span id="mReflex"></span><span id="backendPill"></span>
     </div>
-
-    <!-- Right Column: Digital Twin Wheel + TOP-5 Ranked Predictions + Benchmark -->
-    <div style="display:flex;flex-direction:column;gap:14px">
-      <div class="card">
-        <h2>
-          <span>🎯 物理数字孪生 & 倒数锁定预测（TOP-5 置信度排序）</span>
-          <span style="display:flex;gap:6px;align-items:center">
-            <span id="backendPill" class="pill" style="background:rgba(34,197,94,0.14);color:#86efac;border-color:rgba(34,197,94,0.35)">方案B · Vision</span>
-            <span id="phasePill" class="pill">IDLE</span>
-          </span>
-        </h2>
-
-        <div class="lock-banner" id="lockBanner">
-          <div style="display:flex;align-items:center;gap:12px">
-            <div class="big-num" id="primaryNum">--</div>
-            <div>
-              <div style="font-weight:700;font-size:15px" id="lockTitle">等待视频轨迹拟合...</div>
-              <div class="muted" id="lockSub">选择预设、上传 MP4 或点击上方“开始实时监控预测”</div>
-            </div>
-          </div>
-          <div style="text-align:right;min-width:105px">
-            <div style="font-weight:700;font-size:15px;color:var(--amber)" id="countdownVal">—</div>
-            <div class="muted" id="verdictVal">因果锁定</div>
-          </div>
-        </div>
-
-        <div class="twin-wrap">
-          <canvas id="wheelCanvas" width="340" height="340"></canvas>
-        </div>
-        <div class="legend-bar">
-          <span class="legend-item" style="color:#38bdf8"><span class="dash-swatch"></span>外轨</span>
-          <span class="legend-item" style="color:#facc15"><span class="dash-swatch"></span>物理外推弧线</span>
-          <span class="legend-item" style="color:#ef4444"><b>✕</b> 预计落槽点</span>
-          <span class="legend-item" style="color:#f59e0b">■ 核心3格</span>
-          <span class="legend-item" style="color:#38bdf8">■ TOP-5</span>
-        </div>
-
-        <div class="board-head">
-          <span id="boardTitle">TOP-5 置信度预测榜单</span>
-          <span id="boardState" class="pill" style="font-size:11px">等待收敛</span>
-        </div>
-        <div class="top5-list" id="top5List"></div>
-
-        <div class="metrics" style="grid-template-columns:repeat(3,1fr)">
-          <div class="metric"><div class="k">相邻 3 格扇区</div><div class="v" id="mSec3">—</div></div>
-          <div class="metric"><div class="k">相邻 5 格扇区</div><div class="v" id="mSec5">—</div></div>
-          <div class="metric"><div class="k">APUS-Reflex 审计</div><div class="v" id="mReflex">离线模式</div></div>
-        </div>
-      </div>
-
+    <div id="top5List"></div>
+    <div class="toolbar"><span id="mSec3"></span><span id="mSec5"></span></div>
       <div class="card" id="historyCard" style="display:none">
-        <h2><span>📜 提前锁定记录 & 最终结果核对榜</span><span class="muted">落槽前冻结快照</span></h2>
+        <h2><span>锁定记录</span><span class="muted">保留首次预测</span></h2>
         <div class="hist-list" id="histList"></div>
       </div>
 
       <div class="card" id="benchCard" style="display:none">
-        <h2><span>📊 4 角度固定基线因果评测结果</span><span class="muted">随机 vs 固定参数 vs 在线调参</span></h2>
+        <h2><span>四种机位的预测表现</span><span class="muted">随机 vs 固定参数 vs 在线调参</span></h2>
         <div id="benchOut"></div>
       </div>
-    </div>
-  </div>
-
-  <script>
-    const WHEEL = [0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
-    const REDS = new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
-    const token = new URLSearchParams(location.search).get("token") || "";
-
-    let uploadedId = null;
-    let currentReport = null;
-    let currentPreviews = [];
-    let manualPoints = [];
-    let calibMode = false;
-    let playing = false;
-    let playIdx = 0;
-    let playTimer = null;
-
-    const sliderIds = ["c0","c1","omega_drop","lock_lead_s","bounce_mean_pockets","bounce_std_pockets"];
-    for (const id of sliderIds) {
-      const el = document.getElementById("p_" + id);
-      const v = document.getElementById("v_" + id);
-      el.addEventListener("input", () => { v.textContent = el.value; });
-    }
-
-    function authHeaders(extra = {}) {
-      return token ? { ...extra, "X-ReflexDive-Token": token } : extra;
-    }
-
-    let lastAlertState = "";
-    function playChime(kind) {
-      if (!document.getElementById("soundToggle")?.checked) return;
-      try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
-        const ac = new AC();
-        const osc = ac.createOscillator();
-        const gain = ac.createGain();
-        osc.type = kind === "lock" ? "triangle" : "sine";
-        osc.frequency.setValueAtTime(kind === "lock" ? 880 : 587, ac.currentTime);
-        if (kind === "lock") osc.frequency.setValueAtTime(1175, ac.currentTime + 0.09);
-        gain.gain.setValueAtTime(0.08, ac.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.24);
-        osc.connect(gain); gain.connect(ac.destination);
-        osc.start(); osc.stop(ac.currentTime + 0.25);
-      } catch (_e) {}
-    }
-
-    function formatBackendLabel(code) {
-      if (code === "coreml_ane") return "方案A · CoreML ANE";
-      if (code === "vision_zero_shot") return "方案B · Vision 零样本";
-      return "经典像素规则";
-    }
-
-    function renderLeaderboardAndBanner(snap, opts = {}) {
-      const { isLive = false, actualOutcome = null, hitTop1 = null, hitTop3 = null, hitTop5 = null } = opts;
-      const converged = Boolean(snap?.converged || snap?.locked);
-      const preLock = Boolean(snap?.pre_lock_alert && !snap?.locked);
-      const top1 = snap?.top5?.[0];
-
-      document.getElementById("backendPill").textContent = formatBackendLabel(snap?.tracker_backend);
-      const banner = document.getElementById("lockBanner");
-      const pNum = document.getElementById("primaryNum");
-      const boardTitle = document.getElementById("boardTitle");
-      const boardState = document.getElementById("boardState");
-
-      if (snap?.locked && top1) {
-        pNum.className = "big-num " + (top1.color || "");
-        pNum.textContent = top1.outcome_id;
-        banner.className = "lock-banner" + (snap.phase === "settled" && hitTop5 ? " hit" : " locked");
-        document.getElementById("lockTitle").textContent =
-          `${isLive ? "🔴 LIVE " : ""}🔒 已提前锁定主选：${top1.label}`;
-        document.getElementById("lockSub").textContent = snap.note || "落槽前严格因果冻结，等待开奖结果";
-        boardTitle.textContent = "🔒 TOP-5 锁定榜单（已冻结 · 落槽前不再变动）";
-        boardState.textContent = "已锁定冻结";
-        boardState.style.color = "#fdba74";
-        if (isLive && lastAlertState !== "locked") { playChime("lock"); lastAlertState = "locked"; }
-      } else if (preLock && top1) {
-        pNum.className = "big-num " + (top1.color || "");
-        pNum.textContent = top1.outcome_id;
-        banner.className = "lock-banner prelock";
-        document.getElementById("lockTitle").textContent =
-          `⏳ 即将锁定预警！候选领跑：${top1.label}`;
-        document.getElementById("lockSub").textContent = snap.lock_block_reason || snap.note || "即将进入提前锁定倒计时";
-        boardTitle.textContent = "⏳ TOP-5 预锁定候选（即将冻结）";
-        boardState.textContent = "即将锁定";
-        boardState.style.color = "#fcd34d";
-        if (isLive && lastAlertState !== "prelock") { playChime("prelock"); lastAlertState = "prelock"; }
-      } else if (converged && top1) {
-        pNum.className = "big-num " + (top1.color || "");
-        pNum.textContent = top1.outcome_id;
-        banner.className = "lock-banner";
-        document.getElementById("lockTitle").textContent =
-          `${isLive ? "🔴 LIVE " : ""}轨迹拟合收敛中 (${snap.progress_pct.toFixed(0)}%)`;
-        document.getElementById("lockSub").textContent = snap.lock_block_reason || snap.note || "";
-        boardTitle.textContent = "TOP-5 动态候选（测速中 · 尚未锁定）";
-        boardState.textContent = "动态收敛中";
-        boardState.style.color = "#38bdf8";
-      } else {
-        pNum.className = "big-num";
-        pNum.textContent = "--";
-        banner.className = "lock-banner";
-        document.getElementById("lockTitle").textContent =
-          `${isLive ? "🔴 LIVE " : ""}等待轨迹收敛 (${(snap?.progress_pct || 0).toFixed(0)}%)`;
-        document.getElementById("lockSub").textContent =
-          snap?.lock_block_reason || snap?.note || "等待发球与 0 格基准点采集...";
-        boardTitle.textContent = "TOP-5 置信度预测榜单";
-        boardState.textContent = "等待收敛";
-        boardState.style.color = "#94a3b8";
-        if (isLive) lastAlertState = "";
-      }
-
-      document.getElementById("countdownVal").textContent =
-        snap?.estimated_drop_in_s !== null && snap?.estimated_drop_in_s !== undefined
-          ? (snap.estimated_drop_in_s > 0.05 ? `距落槽 ${snap.estimated_drop_in_s.toFixed(1)}s` : "已落槽")
-          : "测速中";
-
-      if (snap?.phase === "settled" && actualOutcome !== null) {
-        document.getElementById("verdictVal").textContent = hitTop1
-          ? "🏆 TOP-1 精确命中!"
-          : (hitTop3 ? "✅ TOP-3 命中!" : (hitTop5 ? "✅ TOP-5 命中!" : `实测落点 ${actualOutcome}`));
-      } else {
-        document.getElementById("verdictVal").textContent = snap?.locked
-          ? "🔒 落槽前已冻结"
-          : (preLock ? "⏳ 即将锁定" : "追踪测速");
-      }
-
-      document.getElementById("mSec3").textContent =
-        converged && snap.sector_top3?.length ? `${snap.sector_top3.join("·")} (${(snap.sector_top3_prob * 100).toFixed(0)}%)` : "等待收敛";
-      document.getElementById("mSec5").textContent =
-        converged && snap.sector_top5?.length ? `${snap.sector_top5.join("·")} (${(snap.sector_top5_prob * 100).toFixed(0)}%)` : "等待收敛";
-
-      const list = document.getElementById("top5List");
-      if (!converged) {
-        list.innerHTML = `<div class="muted" style="padding:10px;border:1px dashed rgba(148,163,184,0.28);border-radius:8px;text-align:center">
-          暂未收敛出有效分布（不展示误导性 2.7% 均匀占位）<br/>
-          <span style="color:#fcd34d">${snap?.lock_block_reason || "等待清晰球迹与绿色 0 格基准"}</span>
-        </div>`;
-      } else {
-        list.innerHTML = (snap.top5 || []).map((o, i) => `
-          <div class="top5-row ${i === 0 && (snap.locked || preLock) ? "primary-row" : ""}">
-            <span class="muted">${i === 0 && snap.locked ? "🔒#1" : "#" + (i + 1)}</span>
-            <span class="badge-col ${o.color}">${o.label}</span>
-            <div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, o.probability * 260).toFixed(1)}%"></div></div>
-            <span style="text-align:right;font-variant-numeric:tabular-nums">${(o.probability * 100).toFixed(1)}%</span>
-          </div>
-        `).join("");
-      }
-    }
-
-    function renderLockHistory(entries) {
-      const card = document.getElementById("historyCard");
-      const list = document.getElementById("histList");
-      if (!entries || !entries.length) {
-        card.style.display = "none";
-        return;
-      }
-      card.style.display = "block";
-      list.innerHTML = entries.map(e => {
-        const top3 = (e.top5 || []).slice(0, 3).map(o => o.label).join(" · ");
-        return `<div class="hist-row">
-          <div><b>第 ${e.spin} 局</b> <span class="muted">@ ${e.t_lock}s (提前 ${e.lead_seconds}s)</span></div>
-          <div><span class="badge-col red" style="background:rgba(249,115,22,0.25);color:#fdba74">🔒 ${e.primary}</span> <span class="muted">${top3}</span></div>
-        </div>`;
-      }).join("");
-    }
-
-    function drawWheel(snap, actualNum) {
-      const cv = document.getElementById("wheelCanvas");
-      const ctx = cv.getContext("2d");
-      const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2;
-      ctx.clearRect(0, 0, W, H);
-      const R_track = 160, R_out = 148, R_in = 100, R_hub = 54;
-      const converged = Boolean(snap?.converged || snap?.locked);
-      const top5Set = converged ? new Set((snap?.top5 || []).map(x => Number(x.outcome_id))) : new Set();
-      const sec3Set = converged ? new Set((snap?.sector_top3 || []).map(Number)) : new Set();
-      const primary = converged && snap?.top5?.[0] ? Number(snap.top5[0].outcome_id) : null;
-      const rotOff = (snap?.rotor_angle_rad !== null && snap?.rotor_angle_rad !== undefined)
-        ? snap.rotor_angle_rad
-        : (-(snap?.t || 0) * (snap?.rotor_rev_s || 0.2) * Math.PI * 2 - Math.PI / 2);
-      const step = (Math.PI * 2) / WHEEL.length;
-
-      // 1. Dashed outer ball-track fitting ring
-      ctx.save();
-      ctx.beginPath();
-      ctx.setLineDash([6, 4]);
-      ctx.arc(cx, cy, R_track, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.restore();
-
-      // 2. 37 rotating European pockets
-      for (let i = 0; i < WHEEL.length; i++) {
-        const num = WHEEL[i];
-        const a0 = rotOff + (i - 0.5) * step;
-        const a1 = rotOff + (i + 0.5) * step;
-        ctx.beginPath();
-        ctx.arc(cx, cy, R_out, a0, a1);
-        ctx.arc(cx, cy, R_in, a1, a0, true);
-        ctx.closePath();
-        ctx.fillStyle = num === 0 ? "#15803d" : (REDS.has(num) ? "#b91c1c" : "#111827");
-        ctx.fill();
-        if (sec3Set.has(num)) {
-          ctx.fillStyle = snap?.locked ? "rgba(249, 115, 22, 0.52)" : "rgba(245, 158, 11, 0.42)";
-          ctx.fill();
-        } else if (top5Set.has(num)) {
-          ctx.fillStyle = "rgba(56, 189, 248, 0.28)";
-          ctx.fill();
-        }
-        ctx.strokeStyle = num === primary ? "#f97316" : "rgba(226, 232, 240, 0.25)";
-        ctx.lineWidth = num === primary ? 2.6 : 1;
-        ctx.stroke();
-
-        const am = (a0 + a1) / 2;
-        ctx.save();
-        ctx.translate(cx + Math.cos(am) * 124, cy + Math.sin(am) * 124);
-        ctx.rotate(am + Math.PI / 2);
-        ctx.fillStyle = (actualNum !== null && num === Number(actualNum)) ? "#4ade80" : "#f8fafc";
-        ctx.font = (num === primary ? "bold 11px" : "9.5px") + " -apple-system, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(String(num), 0, 0);
-        ctx.restore();
-      }
-
-      // 3. Dashed physics future trajectory arc & predicted drop crosshair
-      const pathAngs = snap?.predicted_path_angles || [];
-      if (pathAngs.length >= 2) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.setLineDash([5, 4]);
-        for (let i = 0; i < pathAngs.length; i++) {
-          const r_k = R_track - (i / Math.max(1, pathAngs.length - 1)) * 10;
-          const px = cx + Math.cos(pathAngs[i]) * r_k;
-          const py = cy + Math.sin(pathAngs[i]) * r_k;
-          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.strokeStyle = snap?.locked ? "#f97316" : "#facc15";
-        ctx.lineWidth = 2.6;
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (snap?.predicted_drop_angle_rad !== null && snap?.predicted_drop_angle_rad !== undefined) {
-        const da = snap.predicted_drop_angle_rad;
-        const dx = cx + Math.cos(da) * (R_track - 10);
-        const dy = cy + Math.sin(da) * (R_track - 10);
-        ctx.save();
-        ctx.strokeStyle = snap?.locked ? "#ef4444" : "#facc15";
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(dx - 6, dy - 6); ctx.lineTo(dx + 6, dy + 6);
-        ctx.moveTo(dx - 6, dy + 6); ctx.lineTo(dx + 6, dy - 6);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(dx, dy, 9, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // 4. Inner hub with live countdown status text
-      ctx.beginPath();
-      ctx.arc(cx, cy, R_hub, 0, Math.PI * 2);
-      ctx.fillStyle = "#0f172a";
-      ctx.fill();
-      ctx.strokeStyle = snap?.locked ? "#f97316" : (snap?.pre_lock_alert ? "#facc15" : "rgba(148, 163, 184, 0.45)");
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-      ctx.fillStyle = snap?.locked ? "#fdba74" : (snap?.pre_lock_alert ? "#fde047" : "#94a3b8");
-      ctx.font = "bold 12px -apple-system, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const hubMain = snap?.locked
-        ? `🔒 ${snap.top5?.[0]?.outcome_id ?? "--"}`
-        : (snap?.estimated_drop_in_s != null && converged ? `${snap.estimated_drop_in_s.toFixed(1)}s` : "测速中");
-      ctx.fillText(hubMain, cx, cy - 7);
-      ctx.font = "10px -apple-system, sans-serif";
-      ctx.fillStyle = "#94a3b8";
-      ctx.fillText(snap?.locked ? "已锁定" : (snap?.pre_lock_alert ? "即将锁定" : "数字孪生"), cx, cy + 10);
-
-      // 5. Live tracked ball position on outer/inner track
-      if (snap?.ball_angle_rad !== null && snap?.ball_angle_rad !== undefined) {
-        const br = (snap?.phase === "settled" || snap?.phase === "dropping")
-          ? 114
-          : Math.max(108, Math.min(162, R_track * Math.min(1.02, Math.max(0.70, snap.ball_radius_norm || 1.0))));
-        const bx = cx + Math.cos(snap.ball_angle_rad) * br;
-        const by = cy + Math.sin(snap.ball_angle_rad) * br;
-        ctx.beginPath();
-        ctx.arc(bx, by, 7, 0, Math.PI * 2);
-        ctx.fillStyle = "#ffffff";
-        ctx.fill();
-        ctx.strokeStyle = "#f97316";
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
-      }
-    }
-
-    function drawOverlay(snap) {
-      const ov = document.getElementById("overlayCanvas");
-      const ctx = ov.getContext("2d");
-      ctx.clearRect(0, 0, ov.width, ov.height);
-      const geom = currentReport?.geometry;
-      if (!geom) return;
-      const sx = ov.width / Math.max(1, geom.width);
-      const sy = ov.height / Math.max(1, geom.height);
-
-      function elPt(el, th, rScale = 1.0) {
-        const u = Math.cos(th) * el.rx * rScale, v = Math.sin(th) * el.ry * rScale;
-        const c = Math.cos(el.rot_rad), s = Math.sin(el.rot_rad);
-        return [(el.cx + u * c - v * s) * sx, (el.cy + u * s + v * c) * sy];
-      }
-
-      // 1. Dashed outer & inner fitting ellipses + micro labels
-      for (const [el, color, tag, tagAng] of [
-        [geom.outer_track, "#38bdf8", "外轨拟合", -Math.PI / 2],
-        [geom.inner_rotor, "#22c55e", "内盘拟合", Math.PI / 2],
-      ]) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.setLineDash([7, 5]);
-        for (let k = 0; k <= 64; k++) {
-          const [x, y] = elPt(el, (Math.PI * 2 * k) / 64, 1.0);
-          if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.setLineDash([]);
-        const [lx, ly] = elPt(el, tagAng, 1.02);
-        ctx.font = "bold 10px -apple-system, sans-serif";
-        const tw = ctx.measureText(tag).width + 10;
-        ctx.fillStyle = "rgba(7, 17, 26, 0.82)";
-        ctx.fillRect(lx - tw / 2, ly - 8, tw, 16);
-        ctx.fillStyle = color;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(tag, lx, ly);
-        ctx.restore();
-      }
-
-      // 2. Dashed projected future trajectory arc & drop crosshair on real video perspective
-      const pathAngs = snap?.predicted_path_angles || [];
-      if (pathAngs.length >= 2) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.setLineDash([6, 4]);
-        for (let i = 0; i < pathAngs.length; i++) {
-          const [px, py] = elPt(geom.outer_track, pathAngs[i], 0.96 - (i / pathAngs.length) * 0.08);
-          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.strokeStyle = snap?.locked ? "#f97316" : "#facc15";
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (snap?.predicted_drop_angle_rad !== null && snap?.predicted_drop_angle_rad !== undefined) {
-        const [dx, dy] = elPt(geom.outer_track, snap.predicted_drop_angle_rad, 0.90);
-        ctx.save();
-        const col = snap?.locked ? "#ef4444" : "#facc15";
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(dx - 6, dy - 6); ctx.lineTo(dx + 6, dy + 6);
-        ctx.moveTo(dx - 6, dy + 6); ctx.lineTo(dx + 6, dy - 6);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(dx, dy, 9, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = "rgba(7, 17, 26, 0.85)";
-        ctx.fillRect(dx + 10, dy - 8, 52, 16);
-        ctx.fillStyle = col;
-        ctx.font = "bold 10px -apple-system, sans-serif";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText("预计落槽", dx + 14, dy);
-        ctx.restore();
-      }
-
-      if (snap?.ball_xy) {
-        const bx = snap.ball_xy[0] * sx, by = snap.ball_xy[1] * sy;
-        ctx.beginPath();
-        ctx.arc(bx, by, 8, 0, Math.PI * 2);
-        ctx.strokeStyle = "#f97316";
-        ctx.lineWidth = 3;
-        ctx.stroke();
-      }
-      if (snap?.rotor_zero_xy) {
-        const zx = snap.rotor_zero_xy[0] * sx, zy = snap.rotor_zero_xy[1] * sy;
-        ctx.beginPath();
-        ctx.arc(zx, zy, 7, 0, Math.PI * 2);
-        ctx.strokeStyle = "#4ade80";
-        ctx.lineWidth = 2.6;
-        ctx.stroke();
-      }
-      for (const pt of manualPoints) {
-        ctx.beginPath();
-        ctx.arc(pt[0] * sx, pt[1] * sy, 5, 0, Math.PI * 2);
-        ctx.fillStyle = "#facc15";
-        ctx.fill();
-      }
-    }
-
-    function renderSnapshot(idx) {
-      if (!currentReport || !currentReport.timeline.length) return;
-      const clamped = Math.max(0, Math.min(currentReport.timeline.length - 1, idx));
-      const snap = currentReport.timeline[clamped];
-      playIdx = clamped;
-      document.getElementById("timeSlider").value = String(clamped);
-      document.getElementById("timeLabel").textContent = `${snap.t.toFixed(2)}s / ${currentReport.duration_s.toFixed(2)}s`;
-      document.getElementById("phasePill").textContent = snap.phase.toUpperCase();
-      document.getElementById("mBall").textContent = snap.ball_rev_s.toFixed(2);
-      document.getElementById("mRotor").textContent = snap.rotor_rev_s.toFixed(2);
-      document.getElementById("mRmse").textContent = snap.fit_rmse_rad.toFixed(3) + " rad";
-      document.getElementById("mAudio").textContent = `${(snap.audio_rms * 100).toFixed(0)}% / ${snap.audio_impulse.toFixed(1)}x`;
-      document.getElementById("fitParamsNote").textContent =
-        `在线拟合: c0=${snap.params.fitted_c0.toFixed(3)}, ω_r=${snap.params.fitted_omega_r.toFixed(2)}`;
-
-      // Preview frame sync
-      const vid = document.getElementById("videoEl");
-      if (uploadedId && vid.style.display !== "none") {
-        if (Math.abs(vid.currentTime - snap.t) > 0.08) vid.currentTime = snap.t;
-      } else if (currentPreviews.length) {
-        let nearest = currentPreviews[0];
-        for (const p of currentPreviews) {
-          if (Math.abs(p.t - snap.t) <= Math.abs(nearest.t - snap.t)) nearest = p;
-        }
-        const img = new Image();
-        img.onload = () => {
-          const fc = document.getElementById("frameCanvas");
-          fc.getContext("2d").drawImage(img, 0, 0, fc.width, fc.height);
-        };
-        img.src = nearest.data_url;
-      }
-      drawOverlay(snap);
-      drawWheel(snap, snap.phase === "settled" ? currentReport.actual_outcome : null);
-      renderLeaderboardAndBanner(snap, {
-        isLive: false,
-        actualOutcome: currentReport.actual_outcome,
-        hitTop1: currentReport.hit_top1,
-        hitTop3: currentReport.hit_top3,
-        hitTop5: currentReport.hit_top5,
-      });
-      if (currentReport.locked_prediction) {
-        renderLockHistory([{
-          spin: 1,
-          t_lock: currentReport.locked_prediction.t_lock,
-          lead_seconds: currentReport.locked_prediction.lead_seconds,
-          primary: currentReport.locked_prediction.primary_outcome.label,
-          top5: currentReport.locked_prediction.top5,
-        }]);
-      } else {
-        renderLockHistory([]);
-      }
-    }
-
-    document.getElementById("fileInput").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      document.getElementById("statusLine").textContent = `正在上传 ${file.name}...`;
-      const res = await fetch(`/api/sim/upload?filename=${encodeURIComponent(file.name)}${token ? "&token=" + encodeURIComponent(token) : ""}`, {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": file.type || "application/octet-stream" }),
-        body: file,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        document.getElementById("statusLine").textContent = `上传失败: ${data.error || res.status}`;
-        return;
-      }
-      uploadedId = data.upload_id;
-      manualPoints = [];
-      const vid = document.getElementById("videoEl");
-      vid.src = `/api/sim/video?id=${encodeURIComponent(uploadedId)}${token ? "&token=" + encodeURIComponent(token) : ""}`;
-      vid.style.display = "block";
-      document.getElementById("frameCanvas").style.display = "none";
-      document.getElementById("statusLine").textContent = `已加载视频 ${data.filename}，点击“运行因果模拟与预测”开始分析`;
-    });
-
-    document.getElementById("presetSelect").addEventListener("change", () => {
-      uploadedId = null;
-      manualPoints = [];
-      document.getElementById("videoEl").style.display = "none";
-      document.getElementById("frameCanvas").style.display = "block";
-    });
-
-    document.getElementById("calibBtn").addEventListener("click", () => {
-      calibMode = !calibMode;
-      manualPoints = [];
-      document.getElementById("calibBtn").textContent = calibMode ? "点击视频外轨 (0/4)" : "手动 4 点标定 (0/4)";
-    });
-
-    document.getElementById("overlayCanvas").addEventListener("click", (e) => {
-      if (!calibMode || !currentReport) return;
-      const rect = e.target.getBoundingClientRect();
-      const geom = currentReport.geometry;
-      const x = ((e.clientX - rect.left) / rect.width) * geom.width;
-      const y = ((e.clientY - rect.top) / rect.height) * geom.height;
-      manualPoints.push([x, y]);
-      document.getElementById("calibBtn").textContent = `手动 4 点标定 (${manualPoints.length}/4)`;
-      if (manualPoints.length >= 4) calibMode = false;
-      drawOverlay(currentReport.timeline[playIdx]);
-    });
-
-    async function runSimulation() {
-      const btn = document.getElementById("runBtn");
-      btn.disabled = true;
-      document.getElementById("statusLine").textContent = "正在执行视角归一化 + 因果追踪 + 在线调参 + 蒙特卡洛 TOP-5 预测...";
-      try {
-        const params = {};
-        for (const id of sliderIds) params[id] = Number(document.getElementById("p_" + id).value);
-        const body = {
-          preset: uploadedId ? null : document.getElementById("presetSelect").value,
-          seed: Number(document.getElementById("seedInput").value || 42),
-          upload_id: uploadedId,
-          crop: document.getElementById("cropSelect").value,
-          tracker_mode: document.getElementById("trackerSelect").value,
-          use_reflex: document.getElementById("useReflex").checked,
-          params,
-          manual_outer_points: manualPoints.length >= 4 ? manualPoints : null,
-        };
-        const res = await fetch(`/api/sim/run${token ? "?token=" + encodeURIComponent(token) : ""}`, {
-          method: "POST",
-          headers: authHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify(body),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Run failed");
-        currentReport = data.report;
-        currentPreviews = data.previews || [];
-        document.getElementById("timeSlider").max = String(Math.max(0, currentReport.timeline.length - 1));
-        document.getElementById("geomBadge").textContent =
-          `${currentReport.geometry.method} · 仰角 ${currentReport.geometry.estimated_camera_elevation_deg}°`;
-        document.getElementById("mReflex").textContent = currentReport.reflex_calls.length
-          ? `${currentReport.reflex_calls.length} 次调用`
-          : "离线物理模式";
-        const lockIdx = currentReport.locked_prediction
-          ? currentReport.locked_prediction.frame_index
-          : Math.max(0, currentReport.timeline.length - 1);
-        renderSnapshot(lockIdx);
-        document.getElementById("statusLine").textContent =
-          `完成 (${currentReport.elapsed_ms.toFixed(0)} ms) · 帧数 ${currentReport.frame_count} · 切镜 ${currentReport.scene_cuts.length} 次`;
-      } catch (err) {
-        document.getElementById("statusLine").textContent = `运行出错: ${err.message}`;
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    document.getElementById("runBtn").addEventListener("click", runSimulation);
-    document.getElementById("timeSlider").addEventListener("input", (e) => renderSnapshot(Number(e.target.value)));
-    document.getElementById("playBtn").addEventListener("click", () => {
-      playing = !playing;
-      document.getElementById("playBtn").textContent = playing ? "⏸ 暂停" : "▶ 播放";
-      if (playing) {
-        if (currentReport && playIdx >= currentReport.timeline.length - 1) playIdx = 0;
-        playTimer = setInterval(() => {
-          if (!currentReport) return;
-          if (playIdx + 1 >= currentReport.timeline.length) {
-            playing = false;
-            clearInterval(playTimer);
-            document.getElementById("playBtn").textContent = "▶ 播放";
-            return;
-          }
-          renderSnapshot(playIdx + 1);
-        }, 55);
-      } else {
-        clearInterval(playTimer);
-      }
-    });
-
-    document.getElementById("benchBtn").addEventListener("click", async () => {
-      const btn = document.getElementById("benchBtn");
-      btn.disabled = true;
-      document.getElementById("statusLine").textContent = "正在运行 4 角度固定基线因果评测（约 2–4 秒）...";
-      try {
-        const res = await fetch(`/api/sim/benchmark${token ? "?token=" + encodeURIComponent(token) : ""}`, {
-          method: "POST",
-          headers: authHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ spins_per_angle: 6 }),
-        });
-        const b = await res.json();
-        document.getElementById("benchCard").style.display = "block";
-        const rows = Object.entries(b.per_angle).map(([ang, s]) => `
-          <tr>
-            <td><b>${ang}</b></td>
-            <td>${(s.online_lock_rate * 100).toFixed(0)}%</td>
-            <td>${s.mean_lead_s.toFixed(1)}s</td>
-            <td>${(s.fixed_top5_acc * 100).toFixed(1)}%</td>
-            <td style="color:#4ade80;font-weight:700">${(s.online_top5_acc * 100).toFixed(1)}%</td>
-            <td>${(s.online_sector3_acc * 100).toFixed(1)}%</td>
-          </tr>
-        `).join("");
-        document.getElementById("benchOut").innerHTML = `
-          <div class="muted">
-            随机基线: Top-3 <b>8.1%</b> / Top-5 <b>13.5%</b> ·
-            固定参数基线 Top-5: <b>${(b.fixed_param_baseline.top5_acc * 100).toFixed(1)}%</b> ·
-            在线调参总计 Top-5: <b style="color:#4ade80">${(b.online_fitted_simulator.top5_acc * 100).toFixed(1)}%</b>
-            （平均提前锁定 <b>${b.online_fitted_simulator.mean_lead_s.toFixed(2)}s</b>）
-          </div>
-          <table class="bench">
-            <thead><tr><th>相机角度</th><th>锁定率</th><th>提前量</th><th>固定参数 Top-5</th><th>在线调参 Top-5</th><th>相邻 3 格</th></tr></thead>
-            <tbody>${rows}</tbody>
-          </table>`;
-        document.getElementById("statusLine").textContent = "4 角度基线评测完成";
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    // Live YouTube / Browser Window ScreenCaptureKit prediction controls
-    let livePollTimer = null;
-
-    async function refreshWindows() {
-      try {
-        const res = await fetch(`/api/windows${token ? "?token=" + encodeURIComponent(token) : ""}`, {
-          headers: authHeaders(),
-        });
-        const data = await res.json();
-        const sel = document.getElementById("windowSelect");
-        const wins = data.windows || [];
-        if (!wins.length) {
-          sel.innerHTML = `<option value="">未检测到可捕获窗口（请先打开 YouTube 浏览器并开启录屏权限）</option>`;
-          return;
-        }
-        sel.innerHTML = wins.map(w => `<option value="${w.window_id}">${w.label} (${w.width}×${w.height})</option>`).join("");
-      } catch (_e) {}
-    }
-    document.getElementById("refreshWinBtn").addEventListener("click", refreshWindows);
-
-    async function pollLiveStatus() {
-      try {
-        const res = await fetch(`/api/sim/live/status${token ? "?token=" + encodeURIComponent(token) : ""}`, {
-          headers: authHeaders(),
-        });
-        const data = await res.json();
-        const live = data.live;
-        if (!live || !data.running) {
-          if (livePollTimer) { clearInterval(livePollTimer); livePollTimer = null; }
-          document.getElementById("liveStartBtn").disabled = false;
-          document.getElementById("liveStopBtn").disabled = true;
-          if (live?.error) document.getElementById("liveInfo").textContent = `实时流已停止: ${live.error}`;
-          return;
-        }
-        document.getElementById("liveInfo").textContent =
-          `实时监控中: ${live.window.label} · 第 ${live.spin_count} 局 · 已处理 ${live.frames_processed} 帧`;
-        if (live.preview) {
-          document.getElementById("videoEl").style.display = "none";
-          document.getElementById("frameCanvas").style.display = "block";
-          const img = new Image();
-          img.onload = () => {
-            const fc = document.getElementById("frameCanvas");
-            fc.getContext("2d").drawImage(img, 0, 0, fc.width, fc.height);
-          };
-          img.src = live.preview;
-        }
-        if (live.geometry) {
-          document.getElementById("geomBadge").textContent =
-            `LIVE ${live.geometry.method} · 仰角 ${live.geometry.estimated_camera_elevation_deg}°`;
-        }
-        if (live.snapshot) {
-          const snap = live.snapshot;
-          document.getElementById("phasePill").textContent = "LIVE " + snap.phase.toUpperCase();
-          document.getElementById("mBall").textContent = snap.ball_rev_s.toFixed(2);
-          document.getElementById("mRotor").textContent = snap.rotor_rev_s.toFixed(2);
-          document.getElementById("mRmse").textContent = snap.fit_rmse_rad.toFixed(3) + " rad";
-          document.getElementById("mAudio").textContent = `${(snap.audio_rms * 100).toFixed(0)}% / ${snap.audio_impulse.toFixed(1)}x`;
-          drawWheel(snap, null);
-          renderLeaderboardAndBanner(snap, { isLive: true });
-          renderLockHistory(live.history || []);
-        }
-      } catch (_e) {}
-    }
-
-    document.getElementById("liveStartBtn").addEventListener("click", async () => {
-      const wid = document.getElementById("windowSelect").value;
-      if (!wid) { alert("请先选择一个正在播放视频的浏览器/YouTube 窗口"); return; }
-      const params = {};
-      for (const id of sliderIds) params[id] = Number(document.getElementById("p_" + id).value);
-      const res = await fetch(`/api/sim/live/start${token ? "?token=" + encodeURIComponent(token) : ""}`, {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({
-          window: wid,
-          crop: document.getElementById("cropSelect").value,
-          tracker_mode: document.getElementById("trackerSelect").value,
-          use_reflex: document.getElementById("useReflex").checked,
-          params,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) { document.getElementById("liveInfo").textContent = `启动失败: ${data.error}`; return; }
-      document.getElementById("liveStartBtn").disabled = true;
-      document.getElementById("liveStopBtn").disabled = false;
-      if (livePollTimer) clearInterval(livePollTimer);
-      livePollTimer = setInterval(pollLiveStatus, 200);
-      pollLiveStatus();
-    });
-
-    document.getElementById("liveStopBtn").addEventListener("click", async () => {
-      await fetch(`/api/sim/live/stop${token ? "?token=" + encodeURIComponent(token) : ""}`, {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: "{}",
-      });
-      if (livePollTimer) { clearInterval(livePollTimer); livePollTimer = null; }
-      document.getElementById("liveStartBtn").disabled = false;
-      document.getElementById("liveStopBtn").disabled = true;
-      document.getElementById("liveInfo").textContent = "实时监控已停止";
-    });
-
-    refreshWindows();
-    // Auto-run default oblique 45° demo on load so user sees immediate live prediction
-    runSimulation();
-  </script>
+  </section>
+  <dialog id="desktopSteps" aria-labelledby="desktopTitle">
+    <strong id="desktopTitle">在桌面版拖入播放窗口</strong>
+    <p>切换到标题为“APUS Reflex Dive · 轮盘落点预测”的独立窗口。它没有浏览器地址栏。</p>
+    <p>如果还没打开桌面版，在终端进入项目目录，运行下面的命令。</p>
+    <code id="desktopCommand">.venv/bin/python -B -m scripts.roulette_demo</code>
+    <p>按住播放窗口顶部的空白处，拖到演示左屏。看到青色边框后松手。</p>
+    <form method="dialog"><button class="open">关闭</button></form>
+  </dialog>
+</main>
+<script src="sim.js"></script>
 </body>
 </html>
