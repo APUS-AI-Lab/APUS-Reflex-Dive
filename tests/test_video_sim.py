@@ -263,6 +263,10 @@ def test_live_window_predictor_streams_simulated_youtube_window_and_locks():
     assert final["frames_processed"] == len(yt_frames)
     assert final["geometry"] is not None
     assert final["locked_prediction"] is not None
+    first_lock = final["lock_frame"]
+    assert first_lock["frame_index"] == final["locked_prediction"]["frame_index"]
+    assert first_lock["top5"][0] == final["locked_prediction"]["primary_outcome"]
+    assert first_lock["frame_index"] < final["snapshot"]["frame_index"]
     assert len(final["history"]) >= 1
     assert final["preview"].startswith("data:image/jpeg;base64,")
 
