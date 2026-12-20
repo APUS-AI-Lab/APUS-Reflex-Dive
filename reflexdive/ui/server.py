@@ -990,7 +990,10 @@ class UIRuntime:
         if isinstance(raw_pts, list) and len(raw_pts) >= 4:
             manual_pts = [(float(p[0]), float(p[1])) for p in raw_pts[:8]]
 
-        use_reflex = bool(payload.get("use_reflex", False))
+        use_reflex = payload.get("use_reflex", False)
+        ranking = payload.get("rank_with_reflex", False)
+        if type(use_reflex) is not bool or type(ranking) is not bool or (ranking and not use_reflex):
+            raise ValueError("请明确选择是否启用画面确认及辅助排序。")
         tracker_mode = str(payload.get("tracker_mode") or "auto").strip().lower()
         if tracker_mode not in ("auto", "vision", "coreml", "classic", "motion"):
             tracker_mode = "auto"
@@ -1000,6 +1003,7 @@ class UIRuntime:
             normalizer=ViewNormalizer(manual_outer_points=manual_pts, motion=tracker_mode == "motion"),
             reflex_client=client,
             use_reflex=use_reflex,
+            rank_with_reflex=ranking,
             tracker_mode=tracker_mode,
         )
 
@@ -1093,14 +1097,29 @@ class UIRuntime:
         from ..sim.view_normalizer import ViewNormalizer
         from ..types import Rect, WindowInfo
 
+        source = payload.get("source")
+        requested = payload.get("use_reflex", False)
+        if not isinstance(requested, bool):
+            raise ValueError("请明确选择是否启用画面确认。")
+        use_reflex = requested and source != "share"
+        ranking = payload.get("rank_with_reflex", False)
+        if type(ranking) is not bool or (ranking and not use_reflex):
+            raise ValueError("辅助排序需要明确启用单窗画面确认。")
+        if source in ("drag", "share"):
+            capture_audio = source == "drag" and payload.get("capture_audio") is True
+        else:
+            capture_audio = bool(payload.get("capture_audio", True))
+        plugin_id = str(payload.get("plugin_id") or "roulette")
+        if use_reflex and plugin_id != "roulette":
+            raise ValueError("实时画面确认仅支持轮盘预测。")
         feed = None
-        if payload.get("source") == "share":
+        if source == "share":
             feed = BrowserFrameFeed()
             target = WindowInfo(0, 0, "浏览器", "", "用户共享画面", Rect(0, 0, 0, 0))
         else:
             target = self._sim_window(payload)
-            if payload.get("source") == "drag":
-                # 静止窗口可能长期没有新帧。桌面程序在换源、停止或退出时关闭接收端。
+            # 上传的 JPEG 无法证明来自哪个窗口，也不含音频。选择辅助或声音时直接采集绑定窗口。
+            if source == "drag" and not (use_reflex or capture_audio):
                 feed = BrowserFrameFeed(idle_timeout=None)
 
         raw_params = payload.get("params") or {}
@@ -1115,7 +1134,6 @@ class UIRuntime:
         )
         crop_mode = str(payload.get("crop") or "full")
         crop_box = (0.0, 0.0, 0.52, 1.0) if crop_mode == "left_half" else None
-        use_reflex = feed is None and bool(payload.get("use_reflex", False))
         tracker_mode = str(payload.get("tracker_mode") or "auto").strip().lower()
         if tracker_mode not in ("auto", "vision", "coreml", "classic", "motion"):
             tracker_mode = "auto"
@@ -1124,16 +1142,18 @@ class UIRuntime:
         self.stop_sim_live()
         live = LiveWindowPredictor(
             target,
-            plugin_id=str(payload.get("plugin_id") or "roulette"),
+            plugin_id=plugin_id,
             params=params,
             normalizer=ViewNormalizer(motion=tracker_mode == "motion"),
             reflex_client=client,
             use_reflex=use_reflex,
+            rank_with_reflex=ranking,
             fps=int(payload.get("fps", 24)),
-            capture_audio=feed is None and bool(payload.get("capture_audio", True)),
+            capture_audio=capture_audio,
+            desktop_drag=source == "drag",
             crop_box=crop_box,
-            notify_on_lock=feed is None and bool(payload.get("notify_on_lock", True)),
-            full_view=feed is not None or bool(payload.get("full_view", False)),
+            notify_on_lock=source not in ("share", "drag") and bool(payload.get("notify_on_lock", True)),
+            full_view=source in ("share", "drag") or bool(payload.get("full_view", False)),
             frame_source=feed,
             tracker_mode=tracker_mode,
         )
@@ -1176,10 +1196,16 @@ def create_ui_server(
     port: int = 8765,
     auth_token: str | None = None,
     quiet: bool = True,
+    isolate_live: bool = False,
 ) -> tuple[ThreadingHTTPServer, UIRuntime]:
     if host not in ("127.0.0.1", "localhost"):
         raise ValueError("The UI must use a loopback address")
-    runtime = UIRuntime(auth_token=auth_token)
+    if isolate_live:
+        from .live_process import DesktopRuntime
+
+        runtime = DesktopRuntime(auth_token=auth_token)
+    else:
+        runtime = UIRuntime(auth_token=auth_token)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
