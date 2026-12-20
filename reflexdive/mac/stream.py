@@ -105,7 +105,8 @@ def _output_class():
                         return
                     res = CM.CMBlockBufferCopyDataBytes(bb, 0, length, bytearray(length))
                     if isinstance(res, tuple) and res[0] == 0 and res[1]:
-                        cb(bytes(res[1]))
+                        pts = CM.CMTimeGetSeconds(CM.CMSampleBufferGetPresentationTimeStamp(sample))
+                        cb(bytes(res[1]), pts)
             except Exception:
                 _LOG.exception("Invalid ScreenCaptureKit sample")
 
@@ -129,7 +130,7 @@ class WindowStream:
         self.audio_sample_rate = int(audio_sample_rate)
         self._cv = threading.Condition()
         self._frames: deque[StreamFrame] = deque(maxlen=4)
-        self._audio_buf = bytearray()
+        self._audio_chunks: deque[tuple[float, bytes]] = deque(maxlen=1024)
         self._generation = self._seq = 0
         self._closed = False
         self._scale = None
@@ -158,7 +159,13 @@ class WindowStream:
         self._frames = deque(maxlen=count)
         try:
             self._open()
-        except Exception:
+        except Exception as error:
+            if isinstance(error, ScreenRecordingPermissionError):
+                self.close()
+                raise
+            if capture._is_screen_recording_permission_error(error):
+                self.close()
+                raise ScreenRecordingPermissionError(str(error)) from error
             self._stop()
             _LOG.warning("Stream unavailable; using single-window screenshots", exc_info=True)
 
@@ -196,7 +203,7 @@ class WindowStream:
         generation = self._generation
         output.publish = lambda image, pts: self._publish(image, pts, generation)
         if self.capture_audio:
-            output.publish_audio = lambda raw: self._publish_audio(raw, generation)
+            output.publish_audio = lambda raw, pts: self._publish_audio(raw, generation, pts)
         stream = SCK.SCStream.alloc().initWithFilter_configuration_delegate_(filt, cfg, None)
         ok, error = stream.addStreamOutput_type_sampleHandlerQueue_error_(
             output, SCK.SCStreamOutputTypeScreen, None, None
@@ -238,12 +245,12 @@ class WindowStream:
             self._frames.append(StreamFrame(frame, self._seq, generation, False, pts))
             self._cv.notify_all()
 
-    def _publish_audio(self, raw_float_or_pcm: bytes, generation: int) -> None:
+    def _publish_audio(self, raw_float_or_pcm: bytes, generation: int, pts: float) -> None:
         # ScreenCaptureKit delivers 32-bit float PCM by default; convert to int16 mono for DSP.
         import array as _arr
         import struct
 
-        if not raw_float_or_pcm:
+        if not self.capture_audio or not raw_float_or_pcm or not math.isfinite(pts):
             return
         usable = (len(raw_float_or_pcm) // 4) * 4
         if usable <= 0:
@@ -253,18 +260,46 @@ class WindowStream:
         with self._cv:
             if generation != self._generation or self._closed:
                 return
-            self._audio_buf.extend(pcm.tobytes())
-            max_bytes = self.audio_sample_rate * 2 * 4  # keep last 4 seconds causally
-            if len(self._audio_buf) > max_bytes:
-                del self._audio_buf[: len(self._audio_buf) - max_bytes]
+            rate = self.audio_sample_rate
+            chunks = self._audio_chunks
+            if chunks:
+                last, block = chunks[-1]
+                if pts <= last:
+                    return
+                if pts - (last + len(block) / (2 * rate)) > 0.05:
+                    chunks.clear()
+            chunks.append((pts, pcm.tobytes()))
+            while chunks and chunks[0][0] < pts - 4:
+                chunks.popleft()
 
-    def recent_audio_pcm(self, max_seconds: float = 2.5) -> tuple[bytes, int]:
-        """Return trailing mono 16-bit PCM bytes captured from the watched window."""
-        n_bytes = int(max(0.1, max_seconds) * self.audio_sample_rate) * 2
+    def recent_audio_pcm(
+        self, max_seconds: float = 2.5, *, through: float | None = None
+    ) -> tuple[bytes, int]:
+        """以视频帧的采集时刻为截止点，避免把排队期间到达的声音送回早期帧。"""
+        rate = self.audio_sample_rate
         with self._cv:
-            if not self._audio_buf:
-                return b"", self.audio_sample_rate
-            return bytes(self._audio_buf[-n_bytes:]), self.audio_sample_rate
+            if not self._audio_chunks or (through is not None and not math.isfinite(through)):
+                return b"", rate
+            last, block = self._audio_chunks[-1]
+            end = last + len(block) / (2 * rate)
+            if through is None:
+                through = end
+            if through - end > 0.25:
+                return b"", rate
+            start = through - max_seconds
+            parts = []
+            for pts, raw in self._audio_chunks:
+                if pts >= through:
+                    break
+                left = max(0, math.ceil((start - pts) * rate))
+                right = len(raw) // 2
+                if pts + right / rate > through:
+                    right = int((through - pts) * rate)
+                    if pts + (right + 1) / rate <= through:
+                        right += 1
+                if left < right:
+                    parts.append(raw[2 * left : 2 * right])
+            return b"".join(parts), rate
 
     def read(self, after_seq=0, timeout=0.35, *, ordered=False) -> StreamFrame:
         # A previously unread frame may still predate the current poll. Only
@@ -315,7 +350,26 @@ class WindowStream:
             # Static streams may emit no complete frames. Never replay a stale image.
             for attempt in range(2):
                 started = time.monotonic()
-                frame = capture.capture_window(window, max_edge=self.max_edge)
+                try:
+                    frame = capture.capture_window(window, max_edge=self.max_edge)
+                except capture.CaptureTimeoutError:
+                    # 仅刷新实时画面。历史帧缺失时须让调用方知情。
+                    if ordered or attempt or self._closed:
+                        raise
+                    current, current_scale = _live(window)
+                    if (
+                        current.pid != window.pid
+                        or current.window_id != window.window_id
+                        or current.title != window.title
+                        or current.bundle_id != window.bundle_id
+                        or not current.on_screen
+                    ):
+                        raise CaptureError("Window changed during capture timeout") from None
+                    window, scale = current, current_scale
+                    self._reset(window, scale)
+                    if self._closed:
+                        raise CaptureError("Closed window stream") from None
+                    continue
                 current, current_scale = _live(window)
                 if (
                     not frame.window
@@ -350,6 +404,7 @@ class WindowStream:
         with self._cv:
             self._generation += 1
             self._frames.clear()
+            self._audio_chunks.clear()
             stream, output = self._stream, self._output
             self._stream = self._output = None
             self._cv.notify_all()
