@@ -241,6 +241,7 @@ class RouletteSimulator(WorldSimulator):
         self._drop_detected_t: float | None = None
         self._settled: bool = False
         self._locked: LockSnapshot | None = None
+        self._last_frame: SimulatorSnapshot | None = None
         self._last_pred_landing_angle: float | None = None
         self._audio_cadence_hist: list[tuple[float, float]] = []
         self._last_probs: dict[Pocket, float] = {num: 1.0 / len(EUROPEAN_WHEEL) for num in EUROPEAN_WHEEL}
@@ -297,7 +298,9 @@ class RouletteSimulator(WorldSimulator):
         return ""
 
     def locked_snapshot(self) -> LockSnapshot | None:
-        return self._locked
+        lock = self._locked
+        # 冻结的数据类仍允许外部修改内部字典，因此只返回参数副本。
+        return replace(lock, params_snapshot=lock.params_snapshot.copy()) if lock is not None else None
 
     def current_params(self) -> dict[str, float]:
         d = self.params.to_dict()
@@ -476,15 +479,19 @@ class RouletteSimulator(WorldSimulator):
             c1 = max(0.0, self.params.c1)
             c0_prior = self._prior_c0_live
             v_mid = max(0.5, b1 + b2 * span_s)
-            obs_c0 = max(0.06, min(3.5, -2.0 * b2 - c1 * v_mid * v_mid)) if b2 < -0.02 else c0_prior
+            obs_c0 = max(0.001, min(3.5, -2.0 * b2 - c1 * v_mid * v_mid)) if b2 < -0.02 else c0_prior
             alpha_span = min(0.92, max(0.0, (span_s - 0.85) / 1.4))
             th_off = b0
             v_best = max(0.4, min(28.0, v0_init))
-            c0_best = max(0.06, min(3.5, (1.0 - alpha_span) * c0_prior + alpha_span * obs_c0))
+            c0_best = max(0.001, min(3.5, (1.0 - alpha_span) * c0_prior + alpha_span * obs_c0))
             # Empirical Bayes MAP weight: scales with observed trajectory variance / span^4
             # (clean 0.002 rad data dominates; noisy/short post-cut windows safely stay anchored).
             poly_mse = sum(w * (y - (b0 + b1 * dt + b2 * dt * dt)) ** 2 for dt, y, w in zip(ts, ys, ws)) / sw
             prior_w = max(1.5e-5, poly_mse * 3.5) / max(0.25, span_s**4)
+
+            # 短弧上的透视误差和漏帧会伪装成减速度。按已校准阻力的相对尺度约束曲率。
+            if self._motion_tracking:
+                prior_w = max(prior_w, (poly_mse + 0.0016) / (len(pts) * 0.20**2))
 
             def solve_3x3(mat: list[list[float]], rhs: list[float]) -> list[float] | None:
                 aug = [mat[r][:] + [rhs[r]] for r in range(3)]
@@ -509,13 +516,13 @@ class RouletteSimulator(WorldSimulator):
                     pred_d, _ = ball_travel_and_speed(v_g, c0_g, c1, dt)
                     r_i = y - (th_g + pred_d)
                     e2 += w * r_i * r_i
-                reg = prior_w * ((c0_g - c0_prior) / max(0.15, c0_prior)) ** 2
+                reg = prior_w * ((c0_g - c0_prior) / max(0.01, c0_prior)) ** 2
                 return e2 / sw + reg
 
             cur_obj = obj_val(th_off, v_best, c0_best)
             eps_v = 1e-3
             eps_c0 = 1e-3
-            c0_scale = max(0.15, c0_prior)
+            c0_scale = max(0.01, c0_prior)
 
             for _ in range(8):
                 jtj = [[0.0, 0.0, 0.0] for _ in range(3)]
@@ -548,7 +555,7 @@ class RouletteSimulator(WorldSimulator):
                 for damp in (1.0, 0.5, 0.25):
                     nth = th_off + damp * step[0]
                     nv = max(0.4, min(28.0, v_best + damp * step[1]))
-                    nc0 = max(0.05, min(3.5, c0_best + damp * step[2]))
+                    nc0 = max(0.001, min(3.5, c0_best + damp * step[2]))
                     cand_obj = obj_val(nth, nv, nc0)
                     if cand_obj < cur_obj:
                         th_off, v_best, c0_best, cur_obj = nth, nv, nc0, cand_obj
@@ -618,7 +625,8 @@ class RouletteSimulator(WorldSimulator):
         # Rao-Blackwellized Monte Carlo uncertainty propagation:
         # Sample kinematic uncertainty `(theta, v, c0, wr, w_drop)` and analytically integrate the
         # Gaussian deflector bounce kernel across all pockets -> 50x lower variance & 6x faster!
-        rng = random.Random(self.params.seed ^ int(round(t_now * 1000)))
+        # 同一组测量共用一组扰动，平移视频时间轴不应改变概率排序。
+        rng = random.Random(self.params.seed)
         n_mc = max(40, min(140, int(self.params.mc_rollouts // 4)))
         span_s = max(0.6, self._ball_pts[-1][0] - self._ball_pts[0][0]) if len(self._ball_pts) >= 2 else 0.6
         n_eff = math.sqrt(max(4.0, float(len(self._ball_pts))))
@@ -637,41 +645,110 @@ class RouletteSimulator(WorldSimulator):
         c1 = self._fitted_c1
         flight = self.params.drop_flight_s
 
-        for _ in range(n_mc):
-            th_s = theta_now + rng.gauss(0.0, sigma_theta)
-            v_s = max(0.2, v_now + rng.gauss(0.0, sigma_v))
-            c0_s = max(0.05, self._fitted_c0 + rng.gauss(0.0, sigma_c0))
-            wr_s = self._fitted_omega_r + rng.gauss(0.0, sigma_wr)
-            wd_s = max(0.4, self.params.omega_drop + rng.gauss(0.0, sigma_wdrop))
-            t_d = time_to_drop(v_s, wd_s, c0_s, c1)
-            travel, _ = ball_travel_and_speed(v_s, c0_s, c1, t_d)
-            center_rel = wrap_angle(
-                th_s + sign * travel - (theta_r_now + wr_s * (t_d + flight)) + mean_bounce_rad
+        if self._motion_tracking:
+            # 球速和落轨阈值同时改变飞行时间及转盘相位。对相对角度传播一阶误差，
+            # 用圆上的正态分布积分，避免稀疏随机采样把近均匀分布误报成多个尖峰。
+            wd = self.params.omega_drop
+            c0 = self._fitted_c0
+            wr = self._fitted_omega_r
+            dv = dwd = dc = 0.0
+            if t_rem > 0:
+                dv = (sign * v_now - wr) / max(1e-5, c0 + c1 * v_now**2)
+                dwd = (wr - sign * wd) / max(1e-5, c0 + c1 * wd**2)
+                eps = 1e-5
+                alt = time_to_drop(v_now, wd, c0 + eps, c1)
+                moved, _ = ball_travel_and_speed(v_now, c0 + eps, c1, alt)
+                dc = (sign * (moved - nom_travel) - wr * (alt - t_rem)) / eps
+            var = (
+                sigma_theta**2
+                + sigma_bounce_rad**2
+                + (sigma_v * dv) ** 2
+                + (sigma_wdrop * dwd) ** 2
+                + (min(sigma_c0, c0 * 0.5) * dc) ** 2
+                + (sigma_wr * (t_rem + flight)) ** 2
             )
-            for idx, p_ang in enumerate(pocket_angles):
-                d = angle_diff(p_ang, center_rel)
-                weights[idx] += math.exp(-d * d * inv_2var)
+            if var < 0.4:
+                weights = [math.exp(-0.5 * angle_diff(a, nom_rel) ** 2 / var) for a in pocket_angles]
+            else:
+                # 周期正态的傅里叶展开。方差大时高次项自然衰减至零。
+                harmonics = [(k, 2 * math.exp(-0.5 * k * k * var)) for k in range(1, 13)]
+                weights = [
+                    max(0.0, 1 + sum(h * math.cos(k * (a - nom_rel)) for k, h in harmonics))
+                    for a in pocket_angles
+                ]
+        else:
+            for _ in range(n_mc):
+                th_s = theta_now + rng.gauss(0.0, sigma_theta)
+                v_s = max(0.2, v_now + rng.gauss(0.0, sigma_v))
+                c0_s = max(0.001, self._fitted_c0 + rng.gauss(0.0, sigma_c0))
+                wr_s = self._fitted_omega_r + rng.gauss(0.0, sigma_wr)
+                wd_s = max(0.4, self.params.omega_drop + rng.gauss(0.0, sigma_wdrop))
+                t_d = time_to_drop(v_s, wd_s, c0_s, c1)
+                travel, _ = ball_travel_and_speed(v_s, c0_s, c1, t_d)
+                center_rel = wrap_angle(
+                    th_s + sign * travel - (theta_r_now + wr_s * (t_d + flight)) + mean_bounce_rad
+                )
+                for idx, p_ang in enumerate(pocket_angles):
+                    d = angle_diff(p_ang, center_rel)
+                    weights[idx] += math.exp(-d * d * inv_2var)
 
         total = sum(weights) + 1e-9
         probs = {num: weights[idx] / total for idx, num in enumerate(self.wheel)}
 
-        # Optional fusion with APUS-Reflex calibrated probabilities (if provided)
         if external_probs:
-            fused: dict[Pocket, float] = {}
-            for num in self.wheel:
-                ext = float(external_probs.get(str(num), 0.0))
-                fused[num] = probs[num] * (0.7 + 0.3 * max(0.01, ext * len(self.wheel)))
-            z = sum(fused.values())
-            if z > 0:
-                probs = {num: val / z for num, val in fused.items()}
-
+            probs = self._combine_probabilities(probs, external_probs)
         return probs, v_now, t_rem, nom_rel
+
+    def _combine_probabilities(self, probs, external_probs):
+        fused = {}
+        for num in self.wheel:
+            ext = float(external_probs.get(str(num), 0.0))
+            fused[num] = probs[num] * (0.7 + 0.3 * max(0.01, ext * len(self.wheel)))
+        total = sum(fused.values())
+        return {num: val / total for num, val in fused.items()} if total > 0 else probs
+
+    def recent_motion(self, t: float):
+        """只返回本局最近 2.5 秒的数值观测，不包含原图和结果。"""
+
+        def sample(points):
+            recent = [(round(t0 - t, 4), round(a, 5)) for t0, a, _ in points if t - 2.5 <= t0 <= t]
+            if len(recent) <= 16:
+                return recent
+            return [recent[round(i * (len(recent) - 1) / 15)] for i in range(16)]
+
+        return {
+            "ball": sample(self._ball_pts),
+            "zero": sample(self._rotor_pts),
+            "rotor_rad_s": round(self._fitted_omega_r, 5),
+            "c0": round(self._fitted_c0, 5),
+            "c1": round(self._fitted_c1, 5),
+            "drop_rad_s": self.params.omega_drop,
+            "flight_s": self.params.drop_flight_s,
+        }
 
     def _rank_outcomes_and_sectors(
         self,
         probs: dict[Pocket, float],
     ) -> tuple[tuple[RankedOutcome, ...], tuple[str, ...], float, tuple[str, ...], float]:
         n = len(self.wheel)
+        # 概率在浮点精度内完全相同，按预计落点到各格的距离破同分，仍报告均匀概率。
+        angle = self._last_pred_landing_angle
+        if self._motion_tracking and angle is not None and max(probs.values()) - min(probs.values()) < 1e-12:
+            order = sorted(range(n), key=lambda i: abs(angle_diff(i * TWO_PI / n, angle)))
+            center = order[0]
+            top = tuple(
+                RankedOutcome(
+                    str(self.wheel[i]),
+                    pocket_label(self.wheel[i]),
+                    pocket_color(self.wheel[i]),
+                    round(1 / n, 4),
+                    round(3 / n, 4),
+                )
+                for i in order[:5]
+            )
+            five = tuple(str(self.wheel[(center + i) % n]) for i in range(-2, 3))
+            return top, five[1:4], 3 / n, five, 5 / n
+
         # Find best contiguous 3-pocket and 5-pocket wheel sectors
         best3_prob = -1.0
         best3_nums: tuple[str, ...] = ()
@@ -746,6 +823,155 @@ class RouletteSimulator(WorldSimulator):
                 return replace(obs, ball_angle=None, ball_radius_norm=None, ball_xy=None, ball_confidence=0.0)
         return obs
 
+    def _drop_radius(self) -> float:
+        r_orbit = (
+            sorted(self._orbit_r_samples)[len(self._orbit_r_samples) // 2]
+            if len(self._orbit_r_samples) >= 5
+            else 0.94
+        )
+        return max(0.56, min(0.76, r_orbit * 0.82))
+
+    def _speed_for_drop_detection(self, t: float) -> float:
+        return (
+            ball_travel_and_speed(
+                self._fitted_v0, self._fitted_c0, self._fitted_c1, max(0.0, t - self._t_ref)
+            )[1]
+            if len(self._ball_pts) >= 4
+            else 99.0
+        )
+
+    def _record_settlement(self, obs: FrameObservation, drop_r_thresh: float, cur_v_est: float) -> None:
+        if (
+            self._launched
+            and obs.ball_radius_norm is not None
+            and obs.ball_radius_norm < drop_r_thresh
+            and obs.ball_confidence > 0.3
+            and cur_v_est < self.params.omega_drop * 1.55
+        ):
+            self._inward_streak += 1
+        else:
+            self._inward_streak = 0
+        if (
+            self._launched
+            and self._drop_detected_t is None
+            and len(self._ball_pts) >= 8
+            and (
+                self._inward_streak >= 2
+                or (obs.audio_impulse > 4.6 and cur_v_est < self.params.omega_drop * 1.15)
+            )
+        ):
+            self._drop_detected_t = obs.t
+
+        if self._drop_detected_t is not None and (obs.t - self._drop_detected_t) >= self.params.drop_flight_s:
+            self._settled = True
+
+    def confirm_lock(
+        self,
+        frame: SimulatorSnapshot,
+        probability: float | None,
+        *,
+        external_probs: dict[str, float] | None = None,
+    ) -> SimulatorSnapshot:
+        """只允许确认当前帧，拒绝延迟、无效或来自上一局的确认。"""
+        if (
+            frame is not self._last_frame
+            or frame.locked
+            or probability is None
+            or not 0.45 <= probability <= 1.0
+            or not self.is_physically_ready_for_lock(frame.t, scene_cut=frame.scene_cut)
+            or frame.estimated_drop_in_s is None
+            or not frame.top5
+        ):
+            return frame
+        if external_probs is not None:
+            if (
+                set(external_probs) != {str(x) for x in self.wheel}
+                or any(type(v) not in (float, int) or not 0 <= v <= 1 for v in external_probs.values())
+                or abs(sum(external_probs.values()) - 1) > 1e-5
+            ):
+                return frame
+            self._last_probs = self._combine_probabilities(self._last_probs, external_probs)
+            top, s3, p3, s5, p5 = self._rank_outcomes_and_sectors(self._last_probs)
+            center = next(i for i, n in enumerate(self.wheel) if str(n) == top[0].outcome_id)
+            self._last_pred_landing_angle = center * TWO_PI / len(self.wheel)
+            frame = replace(
+                frame,
+                top5=top,
+                sector_top3=s3,
+                sector_top3_prob=p3,
+                sector_top5=s5,
+                sector_top5_prob=p5,
+                predicted_landing_angle_rad=self._last_pred_landing_angle,
+            )
+        self._locked = LockSnapshot(
+            t_lock=frame.t,
+            frame_index=frame.frame_index,
+            lead_seconds=frame.estimated_drop_in_s,
+            primary_outcome=frame.top5[0],
+            top5=frame.top5,
+            sector_top3=frame.sector_top3,
+            sector_top3_prob=frame.sector_top3_prob,
+            sector_top5=frame.sector_top5,
+            sector_top5_prob=frame.sector_top5_prob,
+            ball_rev_s=frame.ball_rev_s,
+            rotor_rev_s=frame.rotor_rev_s,
+            fit_rmse_rad=frame.fit_rmse_rad,
+            reflex_lock_prob=probability,
+            params_snapshot=self.current_params(),
+        )
+        self._last_frame = replace(
+            frame,
+            phase="locked",
+            progress_pct=100.0,
+            lock_ready=True,
+            locked=True,
+            note=f"已提前 {frame.estimated_drop_in_s:.1f} 秒锁定，主选 {frame.top5[0].label}",
+            pre_lock_alert=False,
+            converged=True,
+            lock_block_reason="",
+        )
+        return self._last_frame
+
+    def _locked_step(self, obs: FrameObservation, lock: LockSnapshot) -> SimulatorSnapshot:
+        """只记录实际落轨和结算。锁定后切镜也不能改写本局的拟合样本和预测。"""
+        if obs.scene_cut:
+            self._inward_streak = 0
+        if not self._settled:
+            self._record_settlement(obs, self._drop_radius(), self._speed_for_drop_detection(obs.t))
+
+        # 外部门控可能在 step 返回后确认同一帧。号码和概率取确认结果，轨迹取该帧。
+        assert self._last_frame is not None
+        phase = "settled" if self._settled else "dropping" if self._drop_detected_t is not None else "locked"
+        return replace(
+            self._last_frame,
+            t=obs.t,
+            frame_index=obs.frame_index,
+            phase=phase,
+            progress_pct=100.0,
+            ball_rev_s=lock.ball_rev_s,
+            rotor_rev_s=lock.rotor_rev_s,
+            fit_rmse_rad=lock.fit_rmse_rad,
+            estimated_drop_in_s=max(0.0, lock.lead_seconds - max(0.0, obs.t - lock.t_lock)),
+            lock_ready=True,
+            locked=True,
+            top5=lock.top5,
+            sector_top3=lock.sector_top3,
+            sector_top3_prob=lock.sector_top3_prob,
+            sector_top5=lock.sector_top5,
+            sector_top5_prob=lock.sector_top5_prob,
+            params=lock.params_snapshot.copy(),
+            ball_xy=obs.ball_xy,
+            rotor_zero_xy=obs.rotor_zero_xy,
+            ball_radius_norm=obs.ball_radius_norm,
+            audio_rms=obs.audio_rms,
+            audio_impulse=obs.audio_impulse,
+            scene_cut=obs.scene_cut,
+            note=f"已提前 {lock.lead_seconds:.1f} 秒锁定，主选 {lock.primary_outcome.label}",
+            pre_lock_alert=False,
+            converged=True,
+            lock_block_reason="",
+        )
+
     def step(
         self,
         obs: FrameObservation,
@@ -754,7 +980,9 @@ class RouletteSimulator(WorldSimulator):
         external_probs: dict[str, float] | None = None,
     ) -> SimulatorSnapshot:
         """Ingest one causal observation, refine physics parameters, and emit live snapshot."""
-        if obs.tracker_backend == "motion" and self._locked is None:
+        if self._locked is not None:
+            return self._locked_step(obs, self._locked)
+        if obs.tracker_backend == "motion":
             obs = self._motion_sample(obs)
         if obs.scene_cut:
             # Camera cut resets spatial tracking segment while inheriting pre-cut c0 only if well-converged!
@@ -772,7 +1000,7 @@ class RouletteSimulator(WorldSimulator):
             self._ball_pts.clear()
             self._rotor_pts.clear()
 
-        if obs.wheel_pockets == 38 and self.wheel != AMERICAN_WHEEL and self._locked is None:
+        if obs.wheel_pockets == 38 and self.wheel != AMERICAN_WHEEL:
             self.wheel = AMERICAN_WHEEL
             self._rotor_pts.clear()
             self._last_mc_frame = -100
@@ -780,13 +1008,7 @@ class RouletteSimulator(WorldSimulator):
         if obs.audio_cadence_hz > 0.35:
             self._audio_cadence_hist.append((obs.t, obs.audio_cadence_hz))
 
-        # Relative orbit radius adapts cleanly to any real-world wheel outer-ellipse scale!
-        r_orbit = (
-            sorted(self._orbit_r_samples)[len(self._orbit_r_samples) // 2]
-            if len(self._orbit_r_samples) >= 5
-            else 0.94
-        )
-        drop_r_thresh = max(0.56, min(0.76, r_orbit * 0.82))
+        drop_r_thresh = self._drop_radius()
         on_track = obs.ball_radius_norm is None or obs.ball_radius_norm >= drop_r_thresh
         if obs.ball_angle is not None and obs.ball_confidence >= 0.25 and on_track and not self._settled:
             added = self._append_unwrapped(
@@ -823,47 +1045,18 @@ class RouletteSimulator(WorldSimulator):
 
         # Detect physical drop event ONLY after a real ball launch has occurred!
         # Prevents premature drop/settled triggers during dealer prep or pre-launch idle frames.
-        cur_v_est = (
-            ball_travel_and_speed(
-                self._fitted_v0, self._fitted_c0, self._fitted_c1, max(0.0, obs.t - self._t_ref)
-            )[1]
-            if len(self._ball_pts) >= 4
-            else 99.0
-        )
+        cur_v_est = self._speed_for_drop_detection(obs.t)
         if cur_v_est < 28.0 and cur_v_est > self._peak_v_observed and len(self._ball_pts) >= 8:
             self._peak_v_observed = cur_v_est
             if cur_v_est >= max(1.6, self.params.omega_drop * 0.85):
                 self._launched = True
 
-        if (
-            self._launched
-            and obs.ball_radius_norm is not None
-            and obs.ball_radius_norm < drop_r_thresh
-            and obs.ball_confidence > 0.3
-            and cur_v_est < self.params.omega_drop * 1.55
-        ):
-            self._inward_streak += 1
-        else:
-            self._inward_streak = 0
-        if (
-            self._launched
-            and self._drop_detected_t is None
-            and len(self._ball_pts) >= 8
-            and (
-                self._inward_streak >= 2
-                or (obs.audio_impulse > 4.6 and cur_v_est < self.params.omega_drop * 1.15)
-            )
-        ):
-            self._drop_detected_t = obs.t
-
-        if self._drop_detected_t is not None and (obs.t - self._drop_detected_t) >= self.params.drop_flight_s:
-            self._settled = True
+        self._record_settlement(obs, drop_r_thresh, cur_v_est)
 
         # Update physics fit strictly from observations <= obs.t (frozen once drop begins)
         if self._drop_detected_t is None:
             self._fit_ball(obs.t)
 
-        # If already locked, keep locked outcome frozen & only update live telemetry display!
         def _compute_visual_trajectory(
             t_cur: float, v_cur: float, t_to_drop: float | None
         ) -> tuple[float | None, float | None, float | None, tuple[float, ...]]:
@@ -896,59 +1089,12 @@ class RouletteSimulator(WorldSimulator):
                 drop_ang = wrap_angle(b_ang + self._ball_sign * full_tr)
             return b_ang, r_ang, drop_ang, tuple(path)
 
-        if self._locked is not None:
-            dt_now = max(0.0, obs.t - self._t_ref)
-            _, v_now = ball_travel_and_speed(self._fitted_v0, self._fitted_c0, self._fitted_c1, dt_now)
-            t_rem = (
-                0.0
-                if self._drop_detected_t is not None
-                else time_to_drop(v_now, self.params.omega_drop, self._fitted_c0, self._fitted_c1)
-            )
-            phase = (
-                "settled"
-                if self._settled
-                else ("dropping" if self._drop_detected_t is not None else "locked")
-            )
-            b_ang_v, r_ang_v, drop_ang_v, path_v = _compute_visual_trajectory(obs.t, v_now, t_rem)
-            return SimulatorSnapshot(
-                t=obs.t,
-                frame_index=obs.frame_index,
-                phase=phase,
-                progress_pct=100.0,
-                ball_rev_s=v_now / TWO_PI,
-                rotor_rev_s=abs(self._fitted_omega_r) / TWO_PI,
-                fit_rmse_rad=self._fitted_ball_rmse,
-                estimated_drop_in_s=t_rem,
-                lock_ready=True,
-                locked=True,
-                top5=self._locked.top5,
-                sector_top3=self._locked.sector_top3,
-                sector_top3_prob=self._locked.sector_top3_prob,
-                sector_top5=self._locked.sector_top5,
-                sector_top5_prob=self._locked.sector_top5_prob,
-                params=self.current_params(),
-                ball_xy=obs.ball_xy,
-                rotor_zero_xy=obs.rotor_zero_xy,
-                audio_rms=obs.audio_rms,
-                audio_impulse=obs.audio_impulse,
-                scene_cut=obs.scene_cut,
-                note=f"已提前 {self._locked.lead_seconds:.1f}s 锁定 -> 主选 {self._locked.primary_outcome.label}",
-                ball_angle_rad=b_ang_v,
-                ball_radius_norm=obs.ball_radius_norm,
-                rotor_angle_rad=r_ang_v,
-                predicted_drop_angle_rad=drop_ang_v,
-                predicted_landing_angle_rad=self._last_pred_landing_angle,
-                predicted_path_angles=path_v,
-                pre_lock_alert=False,
-                converged=True,
-                lock_block_reason="",
-                tracker_backend=obs.tracker_backend,
-            )
-
         # 慢速素材的启发式上限取首次稳定观测平均角速度的七成。每局只估一次，不读取落槽结果。
         self._motion_tracking = obs.tracker_backend == "motion"
         if (
-            self._motion_tracking
+            self.allow_online_fitting
+            and self._initial_drop_speed == RouletteParams.omega_drop
+            and self._motion_tracking
             and not self._motion_calibrated
             and len(self._ball_pts) >= self.params.min_observations
         ):
@@ -960,12 +1106,15 @@ class RouletteSimulator(WorldSimulator):
                     self._motion_calibrated = True
 
         block_reason = self._lock_block_reason(obs.t, scene_cut=obs.scene_cut)
-        if not block_reason and reflex_lock_prob is not None and reflex_lock_prob < 0.45:
+        physical_ready = not block_reason
+        if physical_ready and reflex_lock_prob is not None and not 0.45 <= reflex_lock_prob <= 1:
             block_reason = "等待画面确认"
         lock_ready = not block_reason
 
         # Run full Monte Carlo on lock decisions and every 5th frame (6 Hz UI cadence) for 5x speedup
-        run_mc = lock_ready or (obs.frame_index - self._last_mc_frame >= 5) or (external_probs is not None)
+        run_mc = (
+            physical_ready or (obs.frame_index - self._last_mc_frame >= 5) or (external_probs is not None)
+        )
         if run_mc:
             probs, v_now, t_rem, nom_rel = self._predict_distribution(obs.t, external_probs=external_probs)
             self._last_probs = probs
@@ -1078,7 +1227,7 @@ class RouletteSimulator(WorldSimulator):
                 r_ang_v = None
             drop_ang_v, path_v, t_rem = None, (), None
 
-        return SimulatorSnapshot(
+        self._last_frame = SimulatorSnapshot(
             t=obs.t,
             frame_index=obs.frame_index,
             phase=phase,
@@ -1114,6 +1263,7 @@ class RouletteSimulator(WorldSimulator):
             lock_block_reason=block_reason,
             tracker_backend=obs.tracker_backend,
         )
+        return self._last_frame
 
     def calibrate_from_outcome(self, actual_outcome: str) -> dict[str, float]:
         """Update persistent bounce bias using the signed pocket error after ball settles."""

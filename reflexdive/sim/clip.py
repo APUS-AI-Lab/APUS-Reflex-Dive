@@ -29,7 +29,18 @@ class ShotDetector:
         change = sum(ImageStat.Stat(diff).mean) / 3
         normal = median(self.history) if self.history else 6
         self.history = [*self.history[-19:], change]
-        return change > max(12, min(36, 3 * normal))
+        if change <= max(12, min(36, 3 * normal)):
+            return False
+
+        # 重复帧会降低阈值，随后转动的红黑格足以触发误切。
+        # 若大半画面保持原样，再核对分区均值。格子交替的差异会抵消，
+        # 局部播放器切到加载页时，整块区域的颜色仍会改变。
+        if change > 36 or ImageStat.Stat(diff.convert("L")).median[0] >= 10:
+            return True
+        before = previous.resize((8, 6), Image.Resampling.BILINEAR)
+        after = small.resize((8, 6), Image.Resampling.BILINEAR)
+        coarse = ImageChops.difference(before, after)
+        return sum(ImageStat.Stat(coarse).mean) / 3 >= change * 0.25
 
 
 def first_cut(frames: list[tuple[float, Image.Image]]) -> int | None:
