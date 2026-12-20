@@ -28,7 +28,7 @@ let switchingWindow = false;
 let stopping = null;
 const desktop = window.webkit?.messageHandlers?.roulette;
 const canShare = !desktop && typeof navigator.mediaDevices?.getDisplayMedia === "function";
-let nativeSession = "";
+let nativeSession = null;
 let lastLiveFrame = -1;
 let lastLiveUpdate = 0;
 
@@ -39,11 +39,50 @@ const REDS = new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
 const token = new URLSearchParams(location.search).get("token") || "";
 
 const sliderIds = ["c0","c1","omega_drop","lock_lead_s","bounce_mean_pockets","bounce_std_pockets"];
+const slowWheel = {c0:"0.03", c1:"0.008", omega_drop:"2.75", lock_lead_s:"12.0"};
+const physicsPreset = $("physicsPreset");
 for (const id of sliderIds) {
-  const el = document.getElementById("p_" + id);
-  const v = document.getElementById("v_" + id);
-  el.addEventListener("input", () => { v.textContent = el.value; });
+  const el = $("p_" + id);
+  el.addEventListener("input", () => {
+    $("v_" + id).textContent = el.value;
+    if (id in slowWheel) physicsPreset.value = "custom";
+  });
 }
+physicsPreset.onchange = () => {
+  if (physicsPreset.value === "custom") return;
+  for (const [id,slowValue] of Object.entries(slowWheel)) {
+    const el = $("p_" + id);
+    el.value = physicsPreset.value === "slow" ? slowValue : el.defaultValue;
+    $("v_" + id).textContent = el.value;
+  }
+};
+
+// 两项窗口授权互相独立，不沿用文件分析的选择，也不跨窗口生效。
+function resetWindowOptions() {
+  $("useLiveReflex").checked = false;
+  $("liveRank").checked = false;
+  $("useLiveAudio").checked = false;
+  $("liveAssistStatus").textContent = "";
+}
+function showWindowOptions(live) {
+  const active = [];
+  if (live?.use_reflex) {
+    active.push("窗口远程辅助已开启");
+    if (live.gate_status) active.push(live.gate_status);
+  }
+  if (live?.capture_audio) active.push("本机声音分析已开启");
+  const label = active.join(" · ");
+  if ($("liveAssistStatus").textContent !== label) $("liveAssistStatus").textContent = label;
+}
+$("liveAssistChoice").hidden = $("liveAudioChoice").hidden = !desktop;
+$("liveRankChoice").hidden = !desktop;
+$("fileRank").checked = false;
+$("useReflex").checked = false;
+for (const [gate, rank] of [["useReflex","fileRank"],["useLiveReflex","liveRank"]]) {
+  $(rank).onchange = () => { if ($(rank).checked) $(gate).checked = true; };
+  $(gate).onchange = () => { if (!$(gate).checked) $(rank).checked = false; };
+}
+resetWindowOptions();
 
 function authHeaders(extra = {}) {
   return token ? { ...extra, "X-ReflexDive-Token": token } : extra;
@@ -72,13 +111,17 @@ function renderLockHistory(entries) {
   const list = document.getElementById("histList");
   if (!entries || !entries.length) {
     card.style.display = "none";
+    list.replaceChildren();
     return;
   }
   card.style.display = "block";
   list.innerHTML = entries.map(e => {
     const top3 = (e.top5 || []).slice(0, 3).map(o => o.label).join(" · ");
+    const decided = e.decision?.decided_at;
+    const timing = decided == null ? `@ ${e.t_lock}s （预计距落轨 ${e.lead_seconds} 秒）` :
+      `取帧 ${e.t_lock} 秒，给号 ${decided} 秒，预计提前 ${e.decision.lead_at_decision} 秒`;
     return `<div class="hist-row">
-      <div><b>第 ${e.spin} 局</b> <span class="muted">@ ${e.t_lock}s （预计距落轨 ${e.lead_seconds} 秒）</span></div>
+      <div><b>第 ${e.spin} 局</b> <span class="muted">${timing}</span></div>
       <div><span class="badge-col red" style="background:rgba(249,115,22,0.25);color:#fdba74">🔒 ${e.primary}</span> <span class="muted">${top3}</span></div>
     </div>`;
   }).join("");
@@ -203,42 +246,62 @@ function stopWheelMotion(finish = false) {
   if (finish && landing) renderPrediction(landing.snap, null, landing.history);
 }
 
+// 回放和视频共用时钟。暂停或缓冲时，预测轨迹也停在原处。
+const wheelTime = now => currentReport ? (video.hidden ? clock : video.currentTime) : now / 1000;
+const maxEstimate = 1.5;
+const observedBall = snap => snap.ball_angle_rad != null &&
+  !(snap.tracker_backend === "motion" && snap.ball_xy === null);
+
+function describeGap(age) {
+  const stopped = age >= maxEstimate;
+  $("phasePill").textContent = stopped ? "等待球迹" : "推算中";
+  $("lockTitle").textContent = stopped ? "等待重新识别" : "推算小球位置";
+  $("lockSub").textContent = stopped ? "已暂停推算，保留最后位置" : "暂时失去球迹，显示推算位置";
+  $("mBall").textContent = "—";
+}
+
 function animateWheel(now) {
   const state = wheelMotion;
   if (!state) return;
-  const dt = state.last == null ? 0 : Math.min(.04, Math.max(0,(now-state.last)/1000));
-  state.last = now;
+  const tail = state.landing?.tail;
+  const time = tail ? tail.clock + (now-tail.at)*tail.rate/1000 : wheelTime(now);
+  const dt = state.last == null ? 0 : Math.max(0,time-state.last);
+  state.last = time;
   const {landing,sample} = state;
   if (landing) {
-    landing.elapsed += dt;
-    const u = Math.min(1,landing.elapsed/landing.duration);
+    landing.start ??= time;
+    const u = Math.min(1,Math.max(0,time-landing.start)/landing.duration);
     if (u === 1) { stopWheelMotion(true); return; }
-    const drop = u*u*(3-2*u);
-    drawWheel({...landing.snap, rotor_angle_rad:state.rotor + landing.turn*drop,
-      ball_angle_rad:state.ball + landing.travel*(1-(1-u)**1.6), predicted_path_angles:[]}, null, drop);
+    // 以跟踪时的速度开始，减速到目标格中心。临近落格时才离开外轨。
+    const smooth = u*u*(3-2*u);
+    const travel = landing.travel*smooth + landing.initial*u*(1-u)**2;
+    const v = Math.max(0,1-(1-u)*landing.duration/landing.fall);
+    drawWheel({...landing.snap, rotor_angle_rad:state.rotor + landing.rotation*u + landing.correction*smooth,
+      ball_angle_rad:state.ball + travel, predicted_path_angles:[]}, null, v*v*(3-2*v));
   } else {
-    // 只有视频时间停止推进时才暂停绘制。播放器仍在走时，漏检帧沿用最近的方向。
-    state.silence += dt;
-    if (state.silence > .25) { state.raf = null; return; }
     state.age += dt;
-    const rate = playing ? Number($("speed").value) : 1;
+    const missing = state.missing || state.age > .25;
+    if (missing) {
+      describeGap(state.age);
+      if (state.age >= maxEstimate) { state.raf = null; return; }
+    }
     const follow = (current,measured,speed) => {
-      const expected = measured + speed*state.age*rate;
-      const step = speed*dt*rate;
+      const expected = measured + speed*state.age;
+      const step = speed*dt;
       const error = angleDelta(expected-current-step);
       const limit = dt*(Math.abs(speed)*.7 + 1);
       return current + step + Math.max(-limit, Math.min(limit,error*dt*12));
     };
-    if (state.missing) {
-      // 遮挡越久，推算越不可靠，让球逐渐减速并停住，直到重新观测到球。
-      state.ball += state.speed*dt*rate*Math.max(0,1-Math.max(0,state.age*rate-.25));
+    if (missing) {
+      state.ball += state.speed*dt*Math.min(1,(maxEstimate-state.age)/(maxEstimate-.25));
     } else {
       state.ball = follow(state.ball,sample.ball_angle_rad,state.speed);
     }
-    state.rotor = follow(state.rotor,sample.rotor_angle_rad ?? state.rotor,state.spin);
+    state.rotor = sample.rotor_angle_rad == null ? state.rotor + state.spin*dt :
+      follow(state.rotor,sample.rotor_angle_rad,state.spin);
     const offset = angleDelta(state.ball-sample.ball_angle_rad);
     drawWheel({...sample,ball_angle_rad:state.ball,rotor_angle_rad:state.rotor,
-      predicted_path_angles:state.missing ? [] : sample.predicted_path_angles?.map(a => a+offset)},null);
+      predicted_path_angles:missing ? [] : sample.predicted_path_angles?.map(a => a+offset)},null);
   }
   state.raf = requestAnimationFrame(animateWheel);
 }
@@ -250,41 +313,61 @@ function scheduleWheel(state) {
 }
 
 function followWheel(snap) {
-  if (!wheelMotion && snap.ball_angle_rad == null) return false;
+  // 锁帧中的推算角只用于演示预测，不能用来延长实测轨迹。
+  const missing = snap.locked ? snap.ball_angle_rad == null : !observedBall(snap);
+  if (!wheelMotion && missing) return false;
   const old = wheelMotion?.sample;
   if (wheelMotion && snap.t === wheelMotion.time) return true;
   if (!wheelMotion) {
     wheelMotion = {ball:snap.ball_angle_rad, rotor:snap.rotor_angle_rad ?? -Math.PI/2, speed:0, spin:0};
   }
   const state = wheelMotion;
-  state.silence = 0;
   state.time = snap.t;
-  state.missing = snap.ball_angle_rad == null;
-  scheduleWheel(state);
-  if (state.missing) return true;
+  state.missing = missing;
   const span = old ? snap.t-old.t : 0;
+  if (missing) {
+    state.age = Math.max(state.age,span);
+    if (state.age < maxEstimate) scheduleWheel(state);
+    return true;
+  }
   const velocity = span>0 && span<.5 ? angleDelta(snap.ball_angle_rad-old.ball_angle_rad)/span : 0;
   const path = snap.predicted_path_angles;
-  const direction = path?.length>1 ? Math.sign(angleDelta(path[1]-path[0])) :
-    Math.sign(Math.abs(velocity)>.2 ? velocity : state.speed);
+  const direction = Math.sign(Math.abs(velocity)>.2 && span<.15 ? velocity : 0) ||
+    (path?.length>1 && Math.sign(angleDelta(path[1]-path[0]))) || Math.sign(state.speed || velocity);
   state.speed = direction * Math.min(18, (snap.ball_rev_s || 0)*turn || Math.abs(velocity));
   state.spin = snap.params?.fitted_omega_r ?? 0;
   state.sample = snap;
   state.age = 0;
+  scheduleWheel(state);
   return true;
 }
 
+function lockLead(snap,history) {
+  return snap.estimated_drop_in_s ?? history?.find(e => e.spin === liveSpin)?.lead_seconds ??
+    currentReport?.locked_prediction?.lead_seconds;
+}
+
 function landBall(snap, primary, history) {
-  const state = wheelMotion;
   const wheel = wheelNumbers(snap);
   const index = wheel.indexOf(primary);
-  if (!state || index<0 || snap.rotor_angle_rad == null) return false;
-  const target = snap.rotor_angle_rad + turn*index/wheel.length;
-  const sign = Math.sign(state.speed) || 1;
-  const travel = sign*((sign*(target-state.ball)%turn + turn)%turn);
-  // 只在抵达格口的那一帧同时呈现白球、高亮和号码。
-  state.landing = {snap,history,travel,turn:angleDelta(snap.rotor_angle_rad-state.rotor),
-    elapsed:0,duration:.42+Math.abs(travel)/7};
+  const lead = lockLead(snap,history);
+  if (index<0 || snap.rotor_angle_rad == null || lead === 0) return false;
+  // 首次收到本局状态时可能已锁定，必须用本局画面起步。
+  if (!wheelMotion && !followWheel(snap)) return false;
+  const state = wheelMotion;
+  const sign = Math.sign(state.speed) || -Math.sign(snap.params?.fitted_omega_r) || 1;
+  const rotation = (snap.params?.fitted_omega_r || 0)*(lead || 0);
+  const target = snap.rotor_angle_rad + rotation + turn*index/wheel.length;
+  const remainder = (sign*(target-state.ball)%turn + turn)%turn;
+  const duration = lead ?? (.42+remainder/7);
+  const speed = Math.abs(state.speed) || (snap.ball_rev_s || 0)*turn;
+  // 补足整圈，避免长提前量只走不足一圈，或逆向抄近路。
+  const revolutions = Math.max(0,Math.round((.75*speed*duration-remainder)/turn));
+  const travel = sign*(remainder + revolutions*turn);
+  state.landing = {snap,history,travel,rotation,duration,
+    initial:sign*Math.min(speed*duration,3*Math.abs(travel)),
+    correction:angleDelta(snap.rotor_angle_rad-state.rotor),
+    start:currentReport ? snap.t : state.raf == null ? null : state.last,fall:Math.min(.9,duration*.7)};
   $("phasePill").textContent = "落格中";
   $("lockTitle").textContent = "预测落点";
   $("lockSub").textContent = "正在显示预测轨迹";
@@ -418,7 +501,7 @@ function renderPrediction(frame, firstLock, history = null, continuous = false) 
   if (!continuous || snap.locked) stopWheelMotion();
   frozenFrame = snap.locked ? snap : null;
   const color = {red: "红色", black: "黑色", green: "绿色"}[top?.color] || "";
-  const tracking = snap.ball_angle_rad != null;
+  const tracking = observedBall(snap);
   $("prediction").classList.toggle("locked", Boolean(snap.locked));
   const timeOrigin = monitoring ? "监控开始后 " : "片段第 ";
   $("phasePill").textContent = snap.locked ? timeOrigin + snap.t.toFixed(2) + " 秒锁定" :
@@ -427,13 +510,21 @@ function renderPrediction(frame, firstLock, history = null, continuous = false) 
   $("primaryNum").textContent = primary ?? "–";
   $("lockTitle").textContent = snap.locked ? "预测落点  ·  " + color :
     snap.waiting ? "等待画面" : tracking ? "测量球速" : snap.rotor_angle_rad != null ? "寻找小球" : "定位轮盘";
-  $("lockSub").textContent = snap.locked ? "相邻扇区  " + snap.sector_top3.join(" · ") :
-    continuous && wheelMotion && !tracking ? "暂时失去球迹，显示推算位置" :
+  const nearUniform = top?.probability > 0 && top.probability <= .03;
+  $("lockSub").textContent = nearUniform ? "各格概率接近，号码仅供演示" :
+    snap.locked ? "相邻扇区  " + snap.sector_top3.join(" · ") :
     snap.lock_block_reason || (tracking ? "正在跟踪小球和零号格" : "等待清晰的球迹");
   $("meter").firstElementChild.style.width = (snap.progress_pct || 0) + "%";
   $("mBall").textContent = snap.ball_rev_s ? snap.ball_rev_s.toFixed(2) : "—";
   $("mRotor").textContent = snap.rotor_rev_s ? snap.rotor_rev_s.toFixed(2) : "—";
-  if (!continuous || snap.locked || !followWheel(snap)) drawWheel(snap,primary);
+  if (snap.locked) {
+    const rotation = (snap.params?.fitted_omega_r || 0)*(lockLead(snap,history) || 0);
+    drawWheel({...snap,rotor_angle_rad:(snap.rotor_angle_rad ?? -Math.PI/2)+rotation},primary);
+  } else if (continuous && followWheel(snap)) {
+    if (wheelMotion.missing || wheelMotion.age>.25) describeGap(wheelMotion.age);
+  } else {
+    drawWheel(tracking ? snap : {...snap,ball_angle_rad:null},null);
+  }
   $("top5List").replaceChildren();
   if (top) {
     for (const item of snap.top5) {
@@ -501,7 +592,7 @@ function renderSnapshot(index) {
   let label = "";
   if (playIdx === timeline.length - 1) {
     if (currentReport.actual_outcome != null) label = "实际落点  " + currentReport.actual_outcome;
-    else if (!frozenFrame) label = "轨迹不足，本局未锁定";
+    else if (!frozenFrame && !wheelMotion?.landing) label = "轨迹不足，本局未锁定";
   }
   $("sourceStatus").textContent = label;
 }
@@ -523,7 +614,10 @@ function setPlaying(value) {
 }
 
 function pause() {
-  stopWheelMotion(true);
+  if (wheelMotion) {
+    cancelAnimationFrame(wheelMotion.raf);
+    wheelMotion.raf = null;
+  }
   cancelAnimationFrame(animation);
   setPlaying(false);
   video.pause();
@@ -537,12 +631,23 @@ function tick(now) {
   showTime(clock);
   if (video.hidden ? clock >= currentReport.duration_s : video.ended) {
     renderSnapshot(currentReport.timeline.length - 1);
-    pause();
+    const landing = wheelMotion?.landing;
+    if (landing && clock < landing.start+landing.duration) {
+      // 片段可能在预测落格前截断。只补完预测动画，重播或换源仍立即取消。
+      landing.tail = {clock,at:now,rate:Number($("speed").value)};
+      $("lockSub").textContent = "片段已结束，继续显示预测轨迹";
+      setPlaying(false);
+      video.pause();
+    } else {
+      stopWheelMotion(true);
+      pause();
+    }
   } else animation = requestAnimationFrame(tick);
 }
 
 function seek(index) {
   if (!currentReport) return;
+  stopWheelMotion();
   renderSnapshot(index);
   clock = currentReport.timeline[playIdx].t;
   if (!video.hidden) video.currentTime = clock;
@@ -554,6 +659,7 @@ function play() {
   if (playIdx === currentReport.timeline.length - 1) seek(0);
   lastTick = performance.now();
   setPlaying(true);
+  if (wheelMotion) scheduleWheel(wheelMotion);
   if (!video.hidden) {
     const report = currentReport;
     video.play().catch(err => {
@@ -631,6 +737,7 @@ function options() {
   return {
     crop:$("cropSelect").value, tracker_mode:$("trackerSelect").value, notify_on_lock:false,
     use_reflex:$("useReflex").checked,
+    rank_with_reflex:Boolean($("useReflex").checked && $("fileRank").checked),
     params:Object.fromEntries(sliderIds.map(id => [id,Number($("p_"+id).value)])),
   };
 }
@@ -662,6 +769,9 @@ function showReport(data, media, cropped) {
     "当前为模拟轮盘。点击“打开视频”切换到实拍。";
   $("geomBadge").textContent = "估计仰角 " + report.geometry.estimated_camera_elevation_deg + "°";
   $("mReflex").textContent = report.reflex_calls?.length ? report.reflex_calls.length + " 次模型调用" : "本地物理模拟";
+  const decision = report.reflex_calls?.find(x => x.decision)?.decision;
+  if (decision) $("mReflex").textContent = decision.applied ? "模型参与排序" :
+    report.locked_prediction ? "保留物理排序" : "未通过画面确认";
   $("duration").textContent = displayClock(report.duration_s);
   slider.max = report.timeline.length - 1;
   setControls(true);
@@ -671,7 +781,7 @@ function showReport(data, media, cropped) {
 
 function busy(value) {
   for (const id of ["runBtn","shareBtn","fileInput","presetSelect","chooseBtn","openBtn","calibBtn",
-    "startSec","clipSec","cropSelect","trackerSelect","seedInput","useReflex"]) $(id).disabled = value;
+    "startSec","clipSec","cropSelect","trackerSelect","seedInput","useReflex","useLiveReflex","useLiveAudio","fileRank","liveRank"]) $(id).disabled = value;
 }
 
 function promptVideo(title, hint, loading = false) {
@@ -895,7 +1005,7 @@ window.acceptWindow = async (window_id, pid) => {
   }
 };
 window.nativeFrame = async (session,t,jpeg) => {
-  if (session !== nativeSession || !monitoring) return;
+  if (!nativeSession || session !== nativeSession || !monitoring) return;
   const job = generation;
   try {
     await request("live/frame", {session,t,jpeg});
@@ -906,7 +1016,7 @@ window.nativeFrame = async (session,t,jpeg) => {
   }
 };
 window.nativeError = async (session, reason) => {
-  if (session !== nativeSession || !monitoring) return;
+  if (!nativeSession || session !== nativeSession || !monitoring) return;
   if (!await stopLive() || switchingWindow) return;
   promptVideo("无法监控这个窗口", reason);
   $("statusLine").textContent = reason;
@@ -916,7 +1026,7 @@ window.nativeError = async (session, reason) => {
 function releaseShare() {
   if (nativeSession) {
     desktop.postMessage({op:"stop",session:nativeSession});
-    nativeSession = "";
+    nativeSession = null;
   }
   cancelAnimationFrame(sendingFrame);
   if (!sharedVideo) return;
@@ -994,6 +1104,7 @@ $("shareBtn").onclick = async () => {
 };
 
 function endLive() {
+  resetWindowOptions();
   stopWheelMotion(true);
   releaseShare();
   connecting = false;
@@ -1020,11 +1131,16 @@ async function pollLive(job) {
     if (job !== generation) return;
     if (!res.ok) throw new Error(data.error || "读取失败");
     const live = data.live;
+    // 采集错误与定时轮询可能并发。迟到的旧局不能覆盖新局。
+    if (live && liveSpin != null && live.spin_count < liveSpin) return;
     if (live) {
+      const history = live.history || [];
+      showWindowOptions(live);
       if (liveSpin !== live.spin_count) {
+        stopWheelMotion();
         liveSpin = live.spin_count;
         frozenFrame = null;
-        renderPrediction({t:0}, null, live.history);
+        renderPrediction({t:0}, null, history.filter(e => e.spin !== liveSpin));
       }
       if (lastLiveFrame !== live.frames_processed) {
         lastLiveFrame = live.frames_processed;
@@ -1036,7 +1152,7 @@ async function pollLive(job) {
         live.preview ? "实时监控中" : "连接中";
       if ($("sourceTag").textContent !== state) {
         $("sourceTag").textContent = state;
-        const label = nativeSession ? live.window.app_name : "共享画面";
+        const label = desktop ? live.window?.app_name || "所选窗口" : "共享画面";
         $("statusLine").textContent = live.waiting_for_view ?
           "仍在监控原窗口。左侧保留上一帧全景，识别到轮盘全景后会自动恢复。" :
           live.waiting_for_motion ? "画面已静止。请在原窗口播放视频，画面恢复后会继续监控。" :
@@ -1053,14 +1169,15 @@ async function pollLive(job) {
       if (live.preview && $("frameCanvas").pending?.src !== live.preview) paintPreview(live.preview);
       const waiting = live.waiting_for_view ? "等待轮盘全景恢复" :
         live.waiting_for_motion ? "画面静止，请播放视频" : idle ? "等待窗口恢复播放" : "";
-      if (live.snapshot && (!waiting || live.lock_frame)) {
-        showTelemetry(live.snapshot);
-        renderPrediction(live.snapshot, live.lock_frame, live.history || [], true);
-      } else if (!frozenFrame) {
+      const frame = live.lock_frame || live.snapshot;
+      if (frame && (!waiting || live.lock_frame)) {
+        showTelemetry(live.snapshot || frame);
+        if (!frozenFrame) renderPrediction(frame, null, history, true);
+      } else if (!frozenFrame && !wheelMotion?.landing && (waiting || !wheelMotion)) {
         const reason = waiting || (live.geometry?.method === "centered_fallback" ?
           "请让转动的数字环完整入镜" : "等待清晰的球迹");
         if ($("lockSub").textContent !== reason) {
-          renderPrediction({t:0, waiting, lock_block_reason:reason}, null, []);
+          renderPrediction({t:0, waiting, lock_block_reason:reason}, null, history.filter(e => e.spin !== liveSpin));
         }
       }
     }
@@ -1092,11 +1209,17 @@ async function startLive(win) {
   $("statusLine").textContent = "正在连接所选窗口…";
   try {
     const source = win ? {source:"drag",window:String(win.window_id),pid:win.pid} : {source:"share"};
-    const started = await request("live/start", {...options(),...source,use_reflex:false,full_view:true,capture_audio:false});
+    const started = await request("live/start", {
+      ...options(), ...source, full_view:true,
+      use_reflex:Boolean(desktop && win && $("useLiveReflex").checked),
+      rank_with_reflex:Boolean(desktop && win && $("useLiveReflex").checked && $("liveRank").checked),
+      capture_audio:Boolean(desktop && win && $("useLiveAudio").checked)
+    });
     connecting = false;
     monitoring = true;
     // 后端已创建会话，下一次循环先关闭它，不再让旧窗口开始采集。
     if (win && nextWindow) return;
+    showWindowOptions(started.live);
     $("liveStopBtn").hidden = false;
     $("liveStopBtn").disabled = false;
     $("fileInput").disabled = $("openBtn").disabled = false;
@@ -1104,8 +1227,11 @@ async function startLive(win) {
     document.querySelector(".scrubber").hidden = true;
     mediaLayout(480,360,false);
     if (win) {
-      nativeSession = started.session;
-      desktop.postMessage({op:"capture",window:win.window_id,pid:win.pid,session:nativeSession});
+      // 无会话编号时由本机服务采集，桌面程序只轮询预览与结果。
+      nativeSession = started.session || null;
+      if (nativeSession) {
+        desktop.postMessage({op:"capture",window:win.window_id,pid:win.pid,session:nativeSession});
+      }
     } else {
       if (sharedVideo?.srcObject?.getVideoTracks()[0].readyState !== "live") { await stopLive(); return; }
       sendFrames(job, started.session);

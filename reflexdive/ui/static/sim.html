@@ -89,12 +89,15 @@
     </div>
   </section>
   <footer>
-    <div class="muted" role="status" id="statusLine">支持欧式单零和美式双零轮盘。默认在本机分析，预测可能与实际落点不同。</div>
+    <div>
+      <div class="muted" role="status" id="statusLine">支持欧式单零和美式双零轮盘。默认在本机分析，预测可能与实际落点不同。</div>
+      <div role="status" id="liveAssistStatus"></div>
+    </div>
     <label><input type="checkbox" id="soundToggle"> 锁定提示音</label>
   </footer>
   <section id="settings" hidden>
     <h3>视频与预测参数</h3>
-    <p class="muted">每次分析一局，从全景开始，遇到明显切镜会自动截断。原片如果缓慢推近，请把时长缩短到特写之前。</p>
+    <p class="muted">视频文件每次分析一局，请从全景开始，尽量在特写之前结束。窗口监控可连续识别多局。</p>
   <div class="toolbar">
     <label>起点（秒） <input type="number" id="startSec" min="0" step="0.1" value="0"></label>
     <label>时长（秒） <input type="number" id="clipSec" min="0.1" max="30" step="0.1" value="30"></label>
@@ -121,35 +124,64 @@
       <option value="coreml">CoreML 追踪</option>
       <option value="classic">经典像素追踪</option>
     </select>
-    <label class="muted" style="display:flex;align-items:center;gap:5px">
-      <input id="useReflex" type="checkbox" />
-      将关键帧发给已配置的 APUS-Reflex 辅助判断
-    </label>
     <button class="accent" id="benchBtn">评测四种模拟机位</button>
   </div>
+    <fieldset class="assist-options">
+      <legend>远程辅助判断</legend>
+      <p class="muted" id="assistHint">默认仅在本机分析。勾选后，应用会将轮盘关键帧、球速和候选号码发送给已配置的 APUS-Reflex 服务。关键帧按裁切设置截取，默认可能包含整个窗口。浏览器共享始终只在本机分析。选用落区复核后，每局至多请求一次，发送轮盘裁剪图与最近 2.5 秒的运动量。模型判断不明确时保留物理排序。</p>
+      <div class="toolbar">
+        <label>
+          <input id="useReflex" type="checkbox" autocomplete="off" aria-describedby="assistHint">
+          用于视频文件和模拟轮盘
+        </label>
+        <label><input type="checkbox" id="fileRank" autocomplete="off" aria-describedby="assistHint">文件落区复核</label>
+        <label id="liveAssistChoice" hidden>
+          <input id="useLiveReflex" type="checkbox" autocomplete="off" aria-describedby="assistHint">
+          仅用于下一个拖入的窗口，停止或换窗后关闭
+        </label>
+        <label id="liveRankChoice" hidden><input type="checkbox" id="liveRank" autocomplete="off" aria-describedby="assistHint">窗口落区复核</label>
+      </div>
+    </fieldset>
+    <div class="toolbar" id="liveAudioChoice" hidden>
+      <label>
+        <input id="useLiveAudio" type="checkbox" autocomplete="off" aria-describedby="audioHint">
+        本地分析播放声音
+      </label>
+      <span class="muted" id="audioHint">仅用于下一个拖入的窗口，可能采集到同一应用的其他声音。停止或换窗后关闭。</span>
+    </div>
+    <div class="toolbar physics-options">
+      <label>轮盘参数
+        <select id="physicsPreset" aria-describedby="physicsHint">
+          <option value="default" selected>默认参数</option>
+          <option value="slow">慢减速轮盘</option>
+          <option value="custom" disabled>自定义</option>
+        </select>
+      </label>
+      <span class="muted" id="physicsHint">慢减速参数仅适用于标定时的同一轮盘和机位。切换时保留弹跳设置，下次分析或监控时生效。</span>
+    </div>
         <div class="sliders">
           <div class="slider-item">
-            <label><span>滚动阻力 c0 (rad/s²)</span><b id="v_c0">0.42</b></label>
-            <input id="p_c0" type="range" min="0.15" max="1.20" step="0.01" value="0.42" />
+            <label for="p_c0"><span>滚动阻力 c0 (rad/s²)</span><b id="v_c0">0.42</b></label>
+            <input id="p_c0" type="range" min="0.03" max="1.20" step="0.01" value="0.42" />
           </div>
           <div class="slider-item">
-            <label><span>空气阻力 c1 (1/rad)</span><b id="v_c1">0.015</b></label>
+            <label for="p_c1"><span>空气阻力 c1 (1/rad)</span><b id="v_c1">0.015</b></label>
             <input id="p_c1" type="range" min="0.000" max="0.060" step="0.001" value="0.015" />
           </div>
           <div class="slider-item">
-            <label><span>落轨速度上限（弧度/秒）</span><b id="v_omega_drop">2.40</b></label>
+            <label for="p_omega_drop"><span>落轨速度上限（弧度/秒）</span><b id="v_omega_drop">2.40</b></label>
             <input id="p_omega_drop" type="range" min="1.20" max="4.20" step="0.05" value="2.40" />
           </div>
           <div class="slider-item">
-            <label><span>提前锁定窗口 (s)</span><b id="v_lock_lead_s">4.0</b></label>
-            <input id="p_lock_lead_s" type="range" min="1.5" max="5.5" step="0.1" value="4.0" />
+            <label for="p_lock_lead_s"><span>提前锁定窗口 (s)</span><b id="v_lock_lead_s">4.0</b></label>
+            <input id="p_lock_lead_s" type="range" min="1.5" max="12" step="0.1" value="4.0" />
           </div>
           <div class="slider-item">
-            <label><span>挡板弹跳偏置 (格)</span><b id="v_bounce_mean_pockets">0.0</b></label>
+            <label for="p_bounce_mean_pockets"><span>挡板弹跳偏置 (格)</span><b id="v_bounce_mean_pockets">0.0</b></label>
             <input id="p_bounce_mean_pockets" type="range" min="-5.0" max="5.0" step="0.1" value="0.0" />
           </div>
           <div class="slider-item">
-            <label><span>弹跳标准差 σ (格)</span><b id="v_bounce_std_pockets">1.25</b></label>
+            <label for="p_bounce_std_pockets"><span>弹跳标准差 σ (格)</span><b id="v_bounce_std_pockets">1.25</b></label>
             <input id="p_bounce_std_pockets" type="range" min="0.30" max="3.50" step="0.05" value="1.25" />
           </div>
         </div>

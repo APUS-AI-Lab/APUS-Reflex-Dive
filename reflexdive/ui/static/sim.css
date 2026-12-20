@@ -113,12 +113,21 @@ input { accent-color:var(--aqua) }
 footer { padding:15px 4px; gap:18px }
 footer,.muted { font-size:13px; color:var(--gray) }
 footer label { display:flex; align-items:center; gap:6px; white-space:nowrap }
+#liveAssistStatus { color:var(--gold) }
+#liveAssistStatus:empty { display:none }
 #settings { padding:22px; background:#0d1b2a; border-radius:14px; border:1px solid var(--edge); font-size:14px; margin-top:10px }
 h3 { margin:0 0 10px; font-size:17px }
 .toolbar,.sliders,#top5List { display:flex; flex-wrap:wrap; gap:15px; align-items:center; margin:16px 0 }
 .toolbar,.slider-item { color:#bfcedc }
 #settings select,#settings input { max-width:100% }
 #settings .toolbar { background:none!important }
+.assist-options { margin:20px 0; padding:10px 16px 14px; min-width:0; border:1px solid #32485b; border-radius:10px }
+.assist-options legend { font-weight:600; padding:0 6px }
+.assist-options p { line-height:1.7; margin:0 }
+.assist-options .toolbar { margin:10px 0 0; gap:10px 22px }
+.assist-options input { flex:none; margin:0 }
+.physics-options { margin-bottom:0 }
+.physics-options .muted { flex:1 1 330px }
 .sliders { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); padding:14px 0 }
 .slider-item label { display:flex; justify-content:space-between }
 .slider-item input { width:100% }
