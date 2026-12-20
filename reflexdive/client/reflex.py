@@ -249,6 +249,7 @@ class ReflexClient:
         self.max_edge = max_edge
         self.jpeg_quality = jpeg_quality
         self.draw_som_tags = draw_som_tags
+        self.retry_transport_errors = True
         self._supports_cache_salt = True
         self._local = threading.local()
 
@@ -301,7 +302,7 @@ class ReflexClient:
 
         t0 = time.perf_counter()
         last_exc: Exception | None = None
-        for attempt in range(2):
+        for attempt in range(2 if self.retry_transport_errors else 1):
             conn = self._connect()
             try:
                 conn.request(method, target, body=raw, headers=headers)
