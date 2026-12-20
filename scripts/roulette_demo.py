@@ -26,7 +26,7 @@ def main() -> None:
     parser.add_argument("--browser", action="store_true", help="在浏览器中打开，使用手动共享")
     args = parser.parse_args()
     token = secrets.token_urlsafe(32)
-    server, runtime = create_ui_server(port=0, auth_token=token)
+    server, runtime = create_ui_server(port=0, auth_token=token, isolate_live=True)
     url = f"http://127.0.0.1:{server.server_port}/sim?token={token}"
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
