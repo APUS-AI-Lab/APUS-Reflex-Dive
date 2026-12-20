@@ -469,3 +469,18 @@ def test_pipeline_exposes_dashed_trajectory_arc_pre_lock_diagnostics_and_scheme_
     # Early frames before convergence must NOT falsely claim converged
     assert rep.timeline[0].converged is False
     assert rep.timeline[0].lock_block_reason != ""
+
+
+def test_file_off_track_rejection_and_no_lookup_before_scoring():
+    decoded, _ = generate_synthetic_spin(angle_preset="overhead_90", seed=55, bounce_std_override=0.4)
+    fake = Mock()
+    fake.ask.return_value = ReflexResponse(
+        answers={"phase": {"choice": "dropping", "confidence": 0.99}, "lock_ready": {"noul": 0.95}},
+        latency_ms=123,
+        model="fake",
+        usage={},
+    )
+    pipe = VideoPredictionPipeline(reflex_client=fake, use_reflex=True)
+    rep, _ = pipe.run_decoded(decoded, actual_outcome_hint="1")
+    assert fake.ask.called
+    assert rep.locked_prediction is None
