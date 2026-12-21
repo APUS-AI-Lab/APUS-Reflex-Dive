@@ -81,8 +81,8 @@ options. Reflex Dive finishes in 8.7 s versus 11.2 s for Skydive — 2.485 s (22
 
 ### Option 1 — Install the macOS app (`.pkg` or `.dmg`)
 
-Download `APUS-Reflex-Dive-0.1.0-arm64.pkg` (double-click installer) or
-`APUS-Reflex-Dive-0.1.0-arm64.dmg` (drag to Applications) from
+Download `APUS-Reflex-Dive-0.1.1rc1-arm64.pkg` (double-click installer) or
+`APUS-Reflex-Dive-0.1.1rc1-arm64.dmg` (drag to Applications) from
 [GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases).
 
 Launch **APUS Reflex Dive** from `Applications`. The app embeds a relocatable
@@ -251,7 +251,7 @@ Run `rdive <command> --help` for the full flag list.
 and reports latency, focus preservation, and safety-brake behavior:
 
 ```bash
-.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.0-arm64.dmg
+.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1rc1-arm64.dmg
 ```
 
 It covers native perception (window enumeration, ScreenCaptureKit, AX tree, Vision

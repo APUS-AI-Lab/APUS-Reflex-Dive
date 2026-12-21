@@ -73,7 +73,7 @@ Er ist engine-neutral: vollständig offline mit lokalem Apple Silicon MLX oder O
 
 ### Option 1 — macOS-App installieren (`.pkg` oder `.dmg`)
 
-Laden Sie `APUS-Reflex-Dive-0.1.0-arm64.pkg` (Doppelklick-Installer) oder `APUS-Reflex-Dive-0.1.0-arm64.dmg` (in Programme ziehen) von [GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases).
+Laden Sie `APUS-Reflex-Dive-0.1.1rc1-arm64.pkg` (Doppelklick-Installer) oder `APUS-Reflex-Dive-0.1.1rc1-arm64.dmg` (in Programme ziehen) von [GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases).
 
 Starten Sie **APUS Reflex Dive** aus `Applications`. Die App enthält eine relokierbare Python-3.13-+-Vision-Laufzeit — keine Terminal-Einrichtung, kein PyPI-Download beim ersten Start. Wählen Sie ein Modell über das Menüleisten-Symbol, erteilen Sie unter **Systemeinstellungen → Datenschutz & Sicherheit** **Bildschirmaufnahme**, **Bedienungshilfen** und optional **Mikrofon**, und starten Sie die App neu.
 
@@ -205,7 +205,7 @@ Vollständige Flags mit `rdive <command> --help`.
 `scripts/verify_user_mac.py` führt einen End-to-End-Check gegen eine gebaute App oder DMG aus und meldet Latenz, Fokus-Erhalt und Sicherheitsbremsen-Verhalten:
 
 ```bash
-.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.0-arm64.dmg
+.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1rc1-arm64.dmg
 ```
 
 Geprüft werden native Wahrnehmung (Fensterzählung, ScreenCaptureKit, AX-Baum, Vision OCR), Entscheidungslatenz (P50 / P95 / Mittel), Pop-up-Räumen und Nachschub-Wächter ohne Fokusklau, der Nur-Lese-Halo sowie eine Fail-Closed-Bremse bei Zahlungs-Controls. Bei jeder Version Commit, macOS-Version, Architektur, Modellkonfiguration und JSON-Bericht festhalten.
