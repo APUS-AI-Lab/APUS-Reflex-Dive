@@ -97,11 +97,11 @@ def detect_remote_protocol(base_url: str, model: str, configured: str = "auto") 
     m = (model or "").lower()
     if "typesafe.ai" in u or m.startswith("jev"):
         return "typesafe"
-    if "googleapis.com" in u or "gemini-decision" in m:
+    if "googleapis.com" in u:
         return "google"
     if "openrouter.ai" in u:
         return "openrouter"
-    if "api.openai.com" in u or "gpt-6-luna" in m or "valen-decision" in m:
+    if "api.openai.com" in u:
         return "openai"
     return "apus"
 
@@ -220,7 +220,7 @@ class ReflexClient:
     - `apus`       : APUS-Reflex vLLM (`POST /v1/systemone`)
     - `typesafe`   : TypeSafe AI Jev (`POST https://api.typesafe.ai/v1/systemone`)
     - `google`     : Google Gemini Decisions API (`POST https://generativelanguage.googleapis.com/v1beta/decisions`)
-    - `openai`     : OpenAI Decisions API / Valen-Decision (`POST /v1/decisions`)
+    - `openai`     : OpenAI Decisions API (`POST /v1/decisions`)
     - `openrouter` : OpenRouter Decisions API (`POST https://openrouter.ai/api/v1/decisions`)
     """
 
@@ -571,7 +571,7 @@ class ReflexClient:
             reply, ms = self._request_json("POST", path, payload, extra_headers=extra_headers)
         except ReflexError as exc:
             if self.protocol == "apus" and "cache_salt" in payload and "HTTP 422" in str(exc):
-                # Strict APUS-Reflex-2.1-Think-S / Loop schemas reject extra fields like cache_salt.
+                # Strict APUS-Reflex2.1 / Loop schemas reject extra fields like cache_salt.
                 self._supports_cache_salt = False
                 payload = {k: v for k, v in payload.items() if k != "cache_salt"}
                 reply, ms = self._request_json("POST", path, payload, extra_headers=extra_headers)

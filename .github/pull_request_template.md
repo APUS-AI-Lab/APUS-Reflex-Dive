@@ -1,7 +1,7 @@
 ## Branch & Review Policy
 
 - **Routine feature / bugfix PRs**: target **`dev`** (default branch).
-- **Release merges into `main`**: open a PR from **`dev` → `main`** (or approved hotfix), attach real-Mac verification evidence below, and wait for maintainer approval (`@cryptoSUN2049`) before merging. Do not push directly to `main`.
+- **Release merges into `main`**: open a PR from **`dev` → `main`** (or approved hotfix), attach real-Mac verification evidence below, and wait for maintainer approval (`@maintainer`) before merging. Do not push directly to `main`.
 
 ## Change
 

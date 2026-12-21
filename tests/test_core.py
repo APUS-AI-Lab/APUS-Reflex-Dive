@@ -300,7 +300,7 @@ def test_reflex_client_and_bridge_http_roundtrip() -> None:
         assert chg > 0.9 and val > 0.9 and cat == "slide"
 
         req_body = {
-            "model": "valen-decision",
+            "model": "APUS-Reflex2.1",
             "input": [{"role": "user", "content": [{"type": "input_text", "text": "test"}]}],
             "questions": [
                 {"name": "addressed", "type": "predicate", "instructions": "addressed?"},
@@ -361,7 +361,7 @@ def test_ui_control_center_server_and_token_auth() -> None:
         )
         with opener.open(req, timeout=5) as resp:
             st = json.loads(resp.read())
-        assert st["version"] == "0.1.0"
+        assert st["version"] == "0.1.1rc1"
         assert "hardware" in st and "permissions" in st and "config" in st and "providers" in st
         prov_ids = {p["id"] for p in st["providers"]}
         assert {"claude", "codex", "gemini", "mlx", "ollama", "openai"}.issubset(prov_ids)
@@ -379,10 +379,10 @@ def test_ui_control_center_server_and_token_auth() -> None:
 def test_multi_protocol_decision_services_typesafe_google_openai_openrouter() -> None:
     assert detect_remote_protocol("https://api.typesafe.ai/v1", "jev-latest") == "typesafe"
     assert (
-        detect_remote_protocol("https://generativelanguage.googleapis.com/v1beta", "gemini-decision-1")
+        detect_remote_protocol("https://generativelanguage.googleapis.com/v1beta", "gemini-2.0-flash")
         == "google"
     )
-    assert detect_remote_protocol("https://api.openai.com/v1", "gpt-6-luna") == "openai"
+    assert detect_remote_protocol("https://api.openai.com/v1", "gpt-4o") == "openai"
     assert detect_remote_protocol("https://openrouter.ai/api/v1", "typesafe/jev-1.14") == "openrouter"
     assert detect_remote_protocol("http://127.0.0.1:8100", "APUS-Reflex2.1") == "apus"
 
@@ -456,7 +456,7 @@ def test_multi_protocol_decision_services_typesafe_google_openai_openrouter() ->
 
         # 2. Google Gemini Decisions API (/v1beta/decisions + x-goog-api-key + multimodal input array)
         gg = ReflexClient(
-            f"http://127.0.0.1:{port}", model="gemini-decision-1", protocol="google", api_key="gg-k"
+            f"http://127.0.0.1:{port}", model="gemini-2.0-flash", protocol="google", api_key="gg-k"
         )
         r_gg = gg.ask(state={"msg": "hi"}, questions=qs, images=[img_url])
         assert r_gg.prob("ok") == 0.96 and r_gg.choice("pick")[0] == "a"
@@ -466,7 +466,7 @@ def test_multi_protocol_decision_services_typesafe_google_openai_openrouter() ->
         assert isinstance(body["input"], list) and body["input"][0]["type"] == "image"
 
         # 3. OpenAI Decisions API (/v1/decisions + list answers normalization)
-        oa = ReflexClient(f"http://127.0.0.1:{port}", model="gpt-6-luna", protocol="openai", api_key="oa-k")
+        oa = ReflexClient(f"http://127.0.0.1:{port}", model="gpt-4o", protocol="openai", api_key="oa-k")
         r_oa = oa.ask(state={"msg": "hi"}, questions=qs, images=[img_url])
         assert r_oa.prob("ok") == 0.94 and r_oa.choice("pick")[0] == "a"
         path, hdrs, body = captured[-1]
@@ -714,7 +714,7 @@ def test_reflex_client_strict_schema_cache_salt_422_fallback() -> None:
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        client = ReflexClient(f"http://127.0.0.1:{port}", model="APUS-Reflex-2.1-Think-S", protocol="apus")
+        client = ReflexClient(f"http://127.0.0.1:{port}", model="APUS-Reflex2.1", protocol="apus")
         q = {"ok": {"type": "noul", "instructions": "Is this ready?"}}
         r1 = client.ask(state="ready", questions=q, cache_salt="salt-1")
         assert r1.prob("ok") == 0.99

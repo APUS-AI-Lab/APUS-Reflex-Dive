@@ -1,4 +1,4 @@
 # Default code owner for review & release approval.
 # Routine PRs target `dev`; merges into `main` require maintainer approval and real-Mac verification.
 # (Mandatory GitHub enforcement activates automatically once branch protection / rulesets are enabled on a public repo or GitHub Team/Pro plan.)
-* @cryptoSUN2049
+* @maintainer

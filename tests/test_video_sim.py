@@ -134,7 +134,7 @@ def test_reflex_pre_lock_gate_and_settled_outcome_calibration():
                 "lock_ready": {"noul": 0.12},
             },
             latency_ms=110.0,
-            model="APUS-Reflex-2.1-Think-S",
+            model="APUS-Reflex2.1",
             usage={},
         ),
         ReflexResponse(
@@ -147,7 +147,7 @@ def test_reflex_pre_lock_gate_and_settled_outcome_calibration():
                 "lock_ready": {"noul": 0.94},
             },
             latency_ms=118.0,
-            model="APUS-Reflex-2.1-Think-S",
+            model="APUS-Reflex2.1",
             usage={},
         ),
         ReflexResponse(
@@ -159,7 +159,7 @@ def test_reflex_pre_lock_gate_and_settled_outcome_calibration():
                 }
             },
             latency_ms=132.0,
-            model="APUS-Reflex-2.1-Think-S",
+            model="APUS-Reflex2.1",
             usage={},
         ),
     ]
@@ -277,7 +277,7 @@ def test_reflex_client_sends_custom_user_agent_and_supports_loop_and_video_field
         will_close = False
 
         def read(self):
-            return b'{"model":"APUS-Reflex-2.1-Think-S","answers":{"ok":{"noul":0.99}}}'
+            return b'{"model":"APUS-Reflex2.1","answers":{"ok":{"noul":0.99}}}'
 
     class FakeConn:
         def request(self, method, target, body=None, headers=None):
@@ -289,7 +289,7 @@ def test_reflex_client_sends_custom_user_agent_and_supports_loop_and_video_field
         def getresponse(self):
             return FakeResp()
 
-    client = ReflexClient("https://example.invalid", model="APUS-Reflex-2.1-Think-S", api_key="tok")
+    client = ReflexClient("https://example.invalid", model="APUS-Reflex2.1", api_key="tok")
     monkeypatch.setattr(client, "_connect", lambda: FakeConn())
     resp = client.ask(
         state="test",
