@@ -1017,8 +1017,8 @@
     mlx: { backend: "mlx", hintKey: "hint_mlx" },
     apus: { backend: "remote", protocol: "apus", url: "http://127.0.0.1:8100", model: "APUS-Reflex2.1", hintKey: "hint_apus" },
     typesafe: { backend: "remote", protocol: "typesafe", url: "https://api.typesafe.ai/v1", model: "jev-latest", hintKey: "hint_typesafe" },
-    google: { backend: "remote", protocol: "google", url: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-decision-1", hintKey: "hint_google" },
-    openai: { backend: "remote", protocol: "openai", url: "https://api.openai.com/v1", model: "gpt-6-luna", hintKey: "hint_openai" },
+    google: { backend: "remote", protocol: "google", url: "https://generativelanguage.googleapis.com/v1beta", model: "gemini-2.0-flash", hintKey: "hint_google" },
+    openai: { backend: "remote", protocol: "openai", url: "https://api.openai.com/v1", model: "gpt-4o", hintKey: "hint_openai" },
     openrouter: { backend: "remote", protocol: "openrouter", url: "https://openrouter.ai/api/v1", model: "typesafe/jev-1.14", hintKey: "hint_openrouter" },
     ollama: { backend: "ollama", hintKey: "hint_ollama" },
   };

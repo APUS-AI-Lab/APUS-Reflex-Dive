@@ -23,7 +23,7 @@ arm64 macOS 26.5，合成 AppKit 窗口与 Apple Vision，500 ms 采样。每组
 
 ## 动作验收
 
-最终版本基于 1784cd4，开启两项优化。脚本用独立进程创建合成窗口，实际调用 APUS-Reflex-2.1-Think-S、ScreenCaptureKit、AX 和 Vision。每轮真实发生 Processing → Review ready，APUS 判断依次为假和真，通过原生按钮的回调计数确认只触发一次。随后改名旧目标，复用旧决定必须被拒绝，重新观察新标签、比对全量 OCR、调整尺寸并隐藏窗口。前台保持按测试前后应用名核对，未测光标轨迹与持续焦点。该样例不等同于真实生产网站。
+最终版本基于 1784cd4，开启两项优化。脚本用独立进程创建合成窗口，实际调用 APUS-Reflex2.1、ScreenCaptureKit、AX 和 Vision。每轮真实发生 Processing → Review ready，APUS 判断依次为假和真，通过原生按钮的回调计数确认只触发一次。随后改名旧目标，复用旧决定必须被拒绝，重新观察新标签、比对全量 OCR、调整尺寸并隐藏窗口。前台保持按测试前后应用名核对，未测光标轨迹与持续焦点。该样例不等同于真实生产网站。
 
 [各轮动作原始记录](action-runs.json) 中 verified-1 至 verified-4 是最终串行运行，四轮全部通过，每轮 2 次模型检查，1 次 AXPress，触发轮模型耗时分别约 2145、1725、2008、1870 ms。此前失败均保留，只有模型名无结果的 action1 和 canonical-3 分别为采集超时和窗口变化中止。
 
