@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src data:; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'"
+    />
+    <title>12306 实时镜像 · APUS Reflex Dive</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <aside>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 32 32">
+            <path fill="currentColor" d="M4 21 13 4h6l9 17h-6L16 10l-6 11zm5 3h14l2 4H7z" /></svg
+          >APUS <b>Reflex Dive</b>
+        </div>
+        <button class="link" id="clear">清空行程</button>
+      </header>
+      <main>
+        <h1>说说你的行程</h1>
+        <div class="hint" id="intro">可以分几句说，也可以随时打字修改。</div>
+        <div class="voice">
+          <div id="wave" aria-hidden="true"></div>
+          <button id="mic" aria-label="开始语音" aria-pressed="false">
+            <svg viewBox="0 0 40 40">
+              <rect x="14" y="3" width="12" height="22" rx="6" />
+              <path d="M8 17v2a12 12 0 0 0 24 0v-2M20 31v6M14 37h12" />
+            </svg>
+          </button>
+        </div>
+        <strong id="record">点一下，开始说话</strong>
+        <div class="hint" id="privacy">本机识别普通话，不保存录音</div>
+        <section id="dialog" aria-live="polite">
+          <div id="heard" hidden></div>
+          <div id="summary" hidden></div>
+          <div id="answer">试着说“明天，南京南到上海虹桥。”</div>
+        </section>
+        <form id="form">
+          <textarea
+            id="text"
+            rows="2"
+            maxlength="500"
+            placeholder="输入行程或补充要求…"
+            aria-label="文字输入"
+          ></textarea
+          ><button id="send" aria-label="发送文字">↑</button>
+        </form>
+        <div class="row">
+          <button id="speak" class="link" aria-pressed="true">语音回读已开</button
+          ><button class="link" id="example">试填示例</button><button class="link" id="stop">停止</button>
+        </div>
+      </main>
+      <footer>
+        <div class="row status"><span id="status">等待行程</span><span id="host">正在连接官网</span></div>
+        <div class="buttons">
+          <button id="go" disabled>扫码登录后查询</button><button id="public" disabled>直接查票</button>
+        </div>
+        <div class="tools">
+          <button class="link" id="focus">官网原页 ↗</button><button class="link" id="large">放大镜像</button
+          ><button class="link" id="resume" hidden>恢复镜像</button
+          ><button class="link" id="home">官网首页</button>
+        </div>
+        <div class="hint">行程确定后自动查价。请本人在官网扫码、核价和下单。</div>
+      </footer>
+    </aside>
+    <div id="viewport" aria-label="12306 官网实时镜像">
+      <img id="screen" alt="12306 官网当前标签页画面" hidden draggable="false" />
+      <p id="blank">正在打开 12306 官网…</p>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
