@@ -15,3 +15,4 @@ captures/
 *.wav
 *.tmp
 .Codex/
+/.rail-runtime/

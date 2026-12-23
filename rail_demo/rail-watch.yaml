@@ -1,0 +1,9 @@
+id: rail-seat-watch
+title: 返乡车票提醒
+description: 观察本人查询的车次和席别，候补与无座不能算有票。仅提醒，不代为下单。
+kind: watch
+until: 目标日期、发到站、车次和席别匹配，余票至少一张且票价已知、未超过本人预算
+interval: 1.5
+threshold: 0.90
+speak: true
+tags: [rail, watch]

@@ -199,6 +199,7 @@ rdive bridge --port 8787  # 兼容 OpenAI Decisions 的本地网关
 - [任务控制与复验](docs/feat-task-loop/使用与复验.md) · [架构概览](docs/ARCHITECTURE.md) · [场景说明](docs/SCENARIOS.md) · [项目原则](docs/PROJECT_PRINCIPLES.md)
 - [持续采集与增量 OCR](docs/perception-stream/usage.md) · [真机 L1–L4 验证报告](docs/testing/REAL_MAC_VERIFICATION_REPORT.md) · [macOS 签名与公证指南](docs/MACOS_SIGNING_AND_RELEASE_GUIDE.md)
 - [社区 Recipe](recipes/community/) —— 可直接运行的 YAML 包：补货监视、弹窗清理、CI 构建监视与会议幻灯片记录
+- [语音查票演示](rail_demo/README.md) · 在 Mac 上从源码启动，用普通话或文字比较 12306 车次和票价，选好后由本人在官网办理。
 
 ## 验证
 
