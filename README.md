@@ -244,6 +244,7 @@ Run `rdive <command> --help` for the full flag list.
 - [Task controls and verification](docs/feat-task-loop/使用与复验.md) · [Architecture](docs/ARCHITECTURE.md) · [Scenarios](docs/SCENARIOS.md) · [Project principles](docs/PROJECT_PRINCIPLES.md)
 - [Continuous capture & incremental OCR](docs/perception-stream/usage.md) · [Real-Mac L1–L4 verification report](docs/testing/REAL_MAC_VERIFICATION_REPORT.md) · [macOS signing & notarization](docs/MACOS_SIGNING_AND_RELEASE_GUIDE.md)
 - [Community recipes](recipes/community/) — ready-to-run YAML packs for restock watching, pop-up sweeping, CI build watchers, and meeting slide notes
+- [Mandarin rail search demo](rail_demo/README.md) · Compare 12306 fares by voice or text in Chrome. Run from source on macOS. Booking stays on the official site.
 
 ## Verification
 
