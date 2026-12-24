@@ -378,6 +378,7 @@
             <div class="disclosure-body">
               <ul class="perm-list" id="permList" role="list"></ul>
               <p class="pick-hint" id="permScreenHint" hidden></p>
+              <p class="pick-hint" id="permAxHint" hidden></p>
               <span class="pick-feedback" id="voiceInstallFeedback" aria-live="polite"></span>
             </div>
           </details>
@@ -448,7 +449,10 @@
       </div>
       <div class="pick-actions">
         <span class="pick-feedback" id="configFeedback" role="status" aria-live="polite"></span>
-        <button class="btn-coral" id="btnSaveConfig" type="button" data-i18n="btn_save_connect">保存并连接</button>
+        <div class="pick-action-btns">
+          <button class="chip-btn" id="btnTestConfig" type="button" data-i18n="btn_test_connect">测试连接</button>
+          <button class="btn-coral" id="btnSaveConfig" type="button" data-i18n="btn_save_connect">保存并连接</button>
+        </div>
       </div>
     </div>
   </div>

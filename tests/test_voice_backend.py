@@ -169,3 +169,43 @@ def test_simulated_microphone_preserves_pre_roll_and_clips_samples(monkeypatch):
     assert blocks.shape == (9, 800)
     assert not np.any(blocks[:5]) and not np.any(blocks[-2:])
     assert np.all(blocks[5] == 32767) and np.all(blocks[6] == -32767)
+
+
+def test_find_local_model_dir_supports_legacy_whisper_ort_cache_and_atomic_download(
+    isolated_audio, monkeypatch
+):
+    import io
+    import urllib.request
+
+    # 1. Legacy onnx-asr HuggingFace cache from earlier installs is detected and loaded via whisper-ort.
+    snap = isolated_audio / ".cache/huggingface/hub/models--istupakov--whisper-base-onnx/snapshots/rev1"
+    snap.mkdir(parents=True)
+    for name in ("vocab.json", "added_tokens.json", "whisper-base_beamsearch.int8.onnx"):
+        (snap / name).write_bytes(b"ok")
+    assert stt.find_local_model_dir("whisper-small-quantized") == snap
+
+    # 2. Explicit download populates persistent local directory with all required quantized files.
+    seen_urls = []
+
+    class FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        seen_urls.append(req.full_url)
+        return FakeResp(b"model-bytes")
+
+    monkeypatch.setenv("HF_ENDPOINT", "https://mirror.example.invalid")
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    dest = stt.download_local_whisper_model("whisper-small-quantized")
+    assert dest == isolated_audio / "selected/whisper-small-quantized"
+    assert len(seen_urls) == len(stt.WHISPER_QUANTIZED_FILES)
+    assert all(
+        u.startswith("https://mirror.example.invalid/onnx-community/whisper-small/resolve/main/")
+        for u in seen_urls
+    )
+    assert stt.find_local_model_dir("whisper-small-quantized") == dest
+    assert not list(dest.glob("*.part"))

@@ -233,9 +233,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         contextMenu.addItem(withTitle: "Open Studio in Browser", action: #selector(openInBrowser(_:)), keyEquivalent: "")
         let adHocCodeHash = currentAdHocCodeHash()
         if adHocCodeHash != nil {
-            let title = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-                ? "设置录屏授权…" : "Set Up Screen Recording…"
-            contextMenu.addItem(withTitle: title, action: #selector(setUpScreenRecording(_:)), keyEquivalent: "")
+            let isChinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            let screenTitle = isChinese ? "设置录屏授权…" : "Set Up Screen Recording…"
+            contextMenu.addItem(withTitle: screenTitle, action: #selector(setUpScreenRecording(_:)), keyEquivalent: "")
+            let axTitle = isChinese ? "设置辅助功能授权…" : "Set Up Accessibility…"
+            contextMenu.addItem(withTitle: axTitle, action: #selector(setUpAccessibility(_:)), keyEquivalent: "")
         }
         contextMenu.addItem(NSMenuItem.separator())
         contextMenu.addItem(withTitle: "Restart APUS Reflex Dive", action: #selector(restartApp(_:)), keyEquivalent: "")
@@ -324,6 +326,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         failure.informativeText = chinese
             ? "请在系统设置中移除 APUS Reflex Dive，再添加当前版本并开启录屏授权。"
             : "Remove APUS Reflex Dive in System Settings, then add this copy and enable Screen Recording."
+        failure.addButton(withTitle: chinese ? "打开系统设置" : "Open System Settings")
+        failure.addButton(withTitle: chinese ? "稍后" : "Later")
+        if failure.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(settings)
+        }
+    }
+
+    @objc func setUpAccessibility(_ sender: Any?) {
+        guard let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
+              let bundleID = Bundle.main.bundleIdentifier else { return }
+        if AXIsProcessTrusted() {
+            NSWorkspace.shared.open(settings)
+            return
+        }
+
+        let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let alert = NSAlert()
+        alert.messageText = chinese ? "为当前版本设置辅助功能授权" : "Set up Accessibility for this build"
+        alert.informativeText = chinese
+            ? "当前版本没有生效的辅助功能授权。若系统设置里已有旧版本开关，继续会清除 APUS Reflex Dive 的旧辅助功能记录并重新引导授权。"
+            : "This build does not have active Accessibility access. Continue to clear any stale APUS Reflex Dive entry and re-authorize this build."
+        alert.addButton(withTitle: chinese ? "重新申请授权" : "Request Access Again")
+        alert.addButton(withTitle: chinese ? "稍后" : "Later")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let reset = Process()
+        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        reset.arguments = ["reset", "Accessibility", bundleID]
+        do {
+            try reset.run()
+            reset.waitUntilExit()
+            if reset.terminationStatus == 0 {
+                let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(options)
+                NSWorkspace.shared.open(settings)
+                return
+            }
+        } catch {
+            NSLog("Could not reset Accessibility access: \(error)")
+        }
+
+        let failure = NSAlert()
+        failure.messageText = chinese ? "系统未能清除旧辅助功能记录" : "macOS could not clear the old Accessibility entry"
+        failure.informativeText = chinese
+            ? "请在系统设置 → 隐私与安全性 → 辅助功能中点「-」移除 APUS Reflex Dive，再添加当前版本并开启开关。"
+            : "Remove APUS Reflex Dive with '-' in System Settings -> Privacy & Security -> Accessibility, then re-add this build."
         failure.addButton(withTitle: chinese ? "打开系统设置" : "Open System Settings")
         failure.addButton(withTitle: chinese ? "稍后" : "Later")
         if failure.runModal() == .alertFirstButtonReturn {

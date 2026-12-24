@@ -852,13 +852,19 @@ input[type="text"], input[type="url"], input[type="password"], textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   padding: 10px 16px 12px;
   border-top: 1px solid var(--border-subtle);
 }
+.pick-action-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
 #configFeedback { min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); }
 #configFeedback[data-state="error"] { color: var(--red); }
-#btnSaveConfig:disabled { opacity: 0.65; cursor: wait; }
+#btnSaveConfig:disabled, #btnTestConfig:disabled { opacity: 0.65; cursor: wait; }
 
 .btn-coral {
   height: 34px;

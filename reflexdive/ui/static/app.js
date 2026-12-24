@@ -169,6 +169,10 @@
       ph_key_saved: "已保存，留空保留",
       ph_key_apus: "API Key（本地隧道可留空）",
       ph_key_generic: "输入 API Key",
+      btn_test_connect: "测试连接",
+      cfg_testing: "正在测试…",
+      msg_test_ok: (ms, model) => model ? `连接成功 · ${ms}ms (${model})` : `连接成功 · ${ms}ms`,
+      msg_test_fail: "连接失败 · 请检查地址、密钥或服务",
       btn_save_connect: "保存并连接",
       btn_saved: "已保存",
       msg_connected: "已保存 · 决策服务在线",
@@ -180,6 +184,7 @@
       perm_screen: "屏幕录制",
       perm_screen_hint: "开启后请完全退出并重开应用生效；若开关已开仍提示未授权（如覆盖安装或本地临时签名重编），请在系统设置点「-」移除旧项后重新添加，或执行 tccutil reset ScreenCapture ai.apus.reflexdive。",
       perm_ax: "辅助功能 (AX)",
+      perm_ax_hint: "若系统设置中已开启「辅助功能」开关仍显示「去开启」（常见于覆盖安装或本地临时签名重编），请点「-」移除旧项后重新添加，或右键菜单栏图标选择「设置辅助功能授权…」（亦可运行 tccutil reset Accessibility ai.apus.reflexdive）。",
       perm_whisper: "离线语音 Whisper",
       perm_ok: "已开启",
       perm_open: "去开启",
@@ -411,6 +416,10 @@
       ph_key_saved: "Saved · Leave blank to keep",
       ph_key_apus: "API Key (optional for local tunnel)",
       ph_key_generic: "Enter API Key",
+      btn_test_connect: "Test",
+      cfg_testing: "Testing…",
+      msg_test_ok: (ms, model) => model ? `Connected · ${ms}ms (${model})` : `Connected · ${ms}ms`,
+      msg_test_fail: "Connection failed · Check URL, key, or service",
       btn_save_connect: "Save & Connect",
       btn_saved: "Saved",
       msg_connected: "Saved · Decision service online",
@@ -422,6 +431,7 @@
       perm_screen: "Screen Recording",
       perm_screen_hint: "Fully quit and reopen the app after granting access. If the switch is already on after reinstalling or rebuilding an ad-hoc build, remove the old entry with '-' and re-add it (or run tccutil reset ScreenCapture ai.apus.reflexdive).",
       perm_ax: "Accessibility (AX)",
+      perm_ax_hint: "If Accessibility is already toggled on but still shows Grant (common after reinstalling or rebuilding an ad-hoc build), remove the stale entry with '-' and re-add this build, or right-click the menu bar icon -> Set Up Accessibility… (or run tccutil reset Accessibility ai.apus.reflexdive).",
       perm_whisper: "Offline Whisper Voice",
       perm_ok: "Granted",
       perm_open: "Grant",
@@ -653,6 +663,10 @@
       ph_key_saved: "保存済み · 空欄で保持",
       ph_key_apus: "API キー（ローカル接続時は空欄可）",
       ph_key_generic: "API キーを入力",
+      btn_test_connect: "テスト",
+      cfg_testing: "接続テスト中…",
+      msg_test_ok: (ms, model) => model ? `接続成功 · ${ms}ms (${model})` : `接続成功 · ${ms}ms`,
+      msg_test_fail: "接続失敗 · URL・キー・サービスを確認してください",
       btn_save_connect: "保存して接続",
       btn_saved: "保存済",
       msg_connected: "保存済み · 判定サービス接続中",
@@ -664,6 +678,7 @@
       perm_screen: "画面収録",
       perm_screen_hint: "許可後はアプリを完全に終了して再起動してください。オンのまま要求が出る場合（再インストールやアドホック再ビルド後）は「-」で一度削除して再追加するか、tccutil reset ScreenCapture ai.apus.reflexdive を実行してください。",
       perm_ax: "アクセシビリティ",
+      perm_ax_hint: "アクセシビリティがオンのまま「設定を開く」と表示される場合（再インストールやアドホック再ビルド後）は、「-」で古い項目を削除して再追加するか、メニューバー右クリックの「Set Up Accessibility…」（または tccutil reset Accessibility ai.apus.reflexdive）を実行してください。",
       perm_whisper: "オフライン音声 Whisper",
       perm_ok: "許可済",
       perm_open: "設定を開く",
@@ -895,6 +910,10 @@
       ph_key_saved: "저장됨 · 비워 두면 유지",
       ph_key_apus: "API 키 (로컬 터널은 비워두기)",
       ph_key_generic: "API 키 입력",
+      btn_test_connect: "연결 테스트",
+      cfg_testing: "테스트 중…",
+      msg_test_ok: (ms, model) => model ? `연결 성공 · ${ms}ms (${model})` : `연결 성공 · ${ms}ms`,
+      msg_test_fail: "연결 실패 · URL, 키 또는 서비스를 확인하세요",
       btn_save_connect: "저장 및 연결",
       btn_saved: "저장됨",
       msg_connected: "저장됨 · 판단 서비스 연결됨",
@@ -906,6 +925,7 @@
       perm_screen: "화면 기록",
       perm_screen_hint: "허용 후 앱을 완전히 종료하고 다시 여세요. 스위치가 켜져 있는데도 계속 요청되면(재설치 또는 ad-hoc 재빌드 후) '-'로 기존 항목을 제거하고 다시 추가하거나 tccutil reset ScreenCapture ai.apus.reflexdive 를 실행하세요.",
       perm_ax: "손쉬운 사용 (AX)",
+      perm_ax_hint: "손쉬운 사용 스위치가 켜져 있는데도 계속 '설정 열기'가 표시되면(재설치 또는 ad-hoc 재빌드 후) '-'로 기존 항목을 제거하고 다시 추가하거나 메뉴 막대 우클릭 'Set Up Accessibility…'(또는 tccutil reset Accessibility ai.apus.reflexdive)를 실행하세요.",
       perm_whisper: "오프라인 Whisper 음성",
       perm_ok: "허용됨",
       perm_open: "설정 열기",
@@ -1459,6 +1479,11 @@
       $("permScreenHint").hidden = !needScreen;
       $("permScreenHint").textContent = needScreen ? t("perm_screen_hint") : "";
     }
+    if ($("permAxHint")) {
+      const needAx = !perms.checking && perms.accessibility === false;
+      $("permAxHint").hidden = !needAx;
+      $("permAxHint").textContent = needAx ? t("perm_ax_hint") : "";
+    }
     if ($("voiceInstallFeedback")) {
       $("voiceInstallFeedback").textContent = vi.status === "error" || vi.status === "installing" ? vi.detail || "" : "";
     }
@@ -1801,17 +1826,14 @@
     return { url, model, key: slot.remove ? "" : key || "__KEEP__" };
   }
 
-  $("btnSaveConfig").addEventListener("click", async () => {
-    if (saving) return;
+  function buildDecisionDraft() {
     const provider = $("selProviderPreset").value;
     const meta = PROVIDER_DEFAULTS[provider];
     const mlxMode = $("selMlxMode").value;
     const remote = meta.backend === "remote" || meta.backend === "auto";
     const decision = readService(decisionKey, "inpRemoteModel", provider !== "mlx" || mlxMode !== "inprocess", remote);
-    if (!decision) return;
-    const patch = {
-      backend: meta.backend, planner_provider: $("selPlanner").value, risk_threshold: Number($("rngRisk").value),
-    };
+    if (!decision) return null;
+    const patch = { backend: meta.backend };
     if (provider === "mlx") {
       patch.mlx_mode = mlxMode;
       patch.mlx_model = decision.model;
@@ -1825,6 +1847,46 @@
       patch.reflex_model = decision.model;
       patch.api_key = decision.key;
     }
+    return patch;
+  }
+
+  let testing = false;
+  if ($("btnTestConfig")) {
+    $("btnTestConfig").addEventListener("click", async () => {
+      if (saving || testing) return;
+      const draft = buildDecisionDraft();
+      if (!draft) return;
+      testing = true;
+      $("btnTestConfig").disabled = true;
+      $("btnSaveConfig").disabled = true;
+      feedback(t("cfg_testing"));
+      try {
+        const res = await api("/api/test", { method: "POST", body: draft });
+        if (res.ok) {
+          const modelName = Array.isArray(res.models) && res.models.length ? String(res.models[0]) : "";
+          feedback(t("msg_test_ok", Math.round(Number(res.ms || 0)), modelName));
+        } else {
+          feedback(t("msg_test_fail"), true);
+        }
+      } catch (err) {
+        const message = /^Pair the environment API key/.test(err.message) ? "cfg_env_key_change" :
+          /^Changing .* origin/.test(err.message) ? "cfg_replace_key" : null;
+        feedback(message ? t(message) : err.message, true);
+      } finally {
+        testing = false;
+        $("btnTestConfig").disabled = false;
+        $("btnSaveConfig").disabled = saving;
+      }
+    });
+  }
+
+  $("btnSaveConfig").addEventListener("click", async () => {
+    if (saving || testing) return;
+    const decisionPatch = buildDecisionDraft();
+    if (!decisionPatch) return;
+    const patch = {
+      ...decisionPatch, planner_provider: $("selPlanner").value, risk_threshold: Number($("rngRisk").value),
+    };
     if (cliNames[patch.planner_provider] && patch.planner_provider !== state?.config?.planner_provider &&
         !cliAvailable(patch.planner_provider)) return invalid("selPlanner", "cfg_cli_unavailable");
     if (patch.planner_provider === "openai") {
@@ -1837,6 +1899,7 @@
 
     const revision = draftRevision;
     saving = $("btnSaveConfig").disabled = true;
+    if ($("btnTestConfig")) $("btnTestConfig").disabled = true;
     feedback(t("cfg_saving"));
     try {
       const res = await api("/api/config", { method: "POST", body: patch });
@@ -1859,6 +1922,7 @@
       feedback(message ? t(message) : err.message, true);
     } finally {
       saving = $("btnSaveConfig").disabled = false;
+      if ($("btnTestConfig")) $("btnTestConfig").disabled = testing;
     }
   });
 

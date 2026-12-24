@@ -21,6 +21,16 @@ class SpeechError(RuntimeError):
     """Raised when local STT runtime or model weights are unavailable."""
 
 
+DEFAULT_WHISPER_REPO = "onnx-community/whisper-small"
+WHISPER_QUANTIZED_FILES: tuple[tuple[str, str], ...] = (
+    ("config.json", "config.json"),
+    ("vocab.json", "vocab.json"),
+    ("added_tokens.json", "added_tokens.json"),
+    ("onnx/encoder_model_quantized.onnx", "encoder_model_quantized.onnx"),
+    ("onnx/decoder_model_merged_quantized.onnx", "decoder_model_merged_quantized.onnx"),
+)
+
+
 def candidate_model_dirs(model_folder: str = "whisper-small-quantized") -> list[Path]:
     dirs: list[Path] = []
     env_dir = os.environ.get("REFLEXDIVE_MODELS_DIR")
@@ -32,13 +42,73 @@ def candidate_model_dirs(model_folder: str = "whisper-small-quantized") -> list[
     return dirs
 
 
+def _has_quantized_whisper_files(folder: Path) -> bool:
+    required = ("config.json", "vocab.json", "encoder_model_quantized.onnx")
+    return folder.is_dir() and all((folder / f).is_file() for f in required)
+
+
+def _has_whisper_ort_files(folder: Path) -> bool:
+    return (
+        folder.is_dir()
+        and (folder / "vocab.json").is_file()
+        and (folder / "added_tokens.json").is_file()
+        and any(folder.glob("whisper-*_beamsearch*.onnx"))
+    )
+
+
 def find_local_model_dir(model_folder: str = "whisper-small-quantized") -> Path | None:
     """Locate an already-installed quantized Whisper ONNX model folder."""
-    required = ("config.json", "vocab.json", "encoder_model_quantized.onnx")
     for folder in candidate_model_dirs(model_folder):
-        if folder.is_dir() and all((folder / f).is_file() for f in required):
+        if _has_quantized_whisper_files(folder):
             return folder
+    # Also detect legacy onnx-asr HuggingFace cache from earlier installs (`whisper-base`).
+    if model_folder == "whisper-small-quantized":
+        hf_snapshots = (
+            Path.home()
+            / ".cache"
+            / "huggingface"
+            / "hub"
+            / "models--istupakov--whisper-base-onnx"
+            / "snapshots"
+        )
+        if hf_snapshots.is_dir():
+            for snap in sorted(hf_snapshots.iterdir(), reverse=True):
+                if _has_whisper_ort_files(snap):
+                    return snap
     return None
+
+
+def download_local_whisper_model(
+    model_folder: str = "whisper-small-quantized",
+    target_dir: Path | None = None,
+    *,
+    repo_id: str = DEFAULT_WHISPER_REPO,
+    timeout: float = 120.0,
+) -> Path:
+    """Download quantized Whisper ONNX weights directly into the persistent local models dir."""
+    import shutil
+    import urllib.request
+
+    dest = target_dir or candidate_model_dirs(model_folder)[0]
+    dest.mkdir(parents=True, exist_ok=True)
+    endpoint = (os.environ.get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
+    for remote_rel, local_name in WHISPER_QUANTIZED_FILES:
+        final_path = dest / local_name
+        if final_path.is_file() and final_path.stat().st_size > 0:
+            continue
+        url = f"{endpoint}/{repo_id}/resolve/main/{remote_rel}"
+        req = urllib.request.Request(url, headers={"User-Agent": "APUS-Reflex-Dive/0.1"})
+        tmp_path = dest / f".{local_name}.part"
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp, tmp_path.open("wb") as out:
+                shutil.copyfileobj(resp, out, length=256 * 1024)
+            if tmp_path.stat().st_size <= 0:
+                raise SpeechError(f"Downloaded empty Whisper file: {local_name}")
+            tmp_path.replace(final_path)
+        except Exception as exc:
+            tmp_path.unlink(missing_ok=True)
+            raise SpeechError(f"Failed to download {local_name} from {repo_id}: {exc}") from exc
+    return dest
 
 
 class LocalWhisperSTT:
@@ -72,13 +142,21 @@ class LocalWhisperSTT:
         opts.intra_op_num_threads = min(4, os.cpu_count() or 1)
         opts.log_severity_level = 3
         self._np = np
-        self._asr = onnx_asr.load_model(
-            "whisper",
-            str(model_dir),
-            quantization="quantized",
-            sess_options=opts,
-            providers=["CPUExecutionProvider"],
-        )
+        if _has_quantized_whisper_files(model_dir):
+            self._asr = onnx_asr.load_model(
+                "whisper",
+                str(model_dir),
+                quantization="quantized",
+                sess_options=opts,
+                providers=["CPUExecutionProvider"],
+            )
+        else:
+            self._asr = onnx_asr.load_model(
+                "whisper-ort",
+                str(model_dir),
+                sess_options=opts,
+                providers=["CPUExecutionProvider"],
+            )
         return model_dir
 
     def transcribe_pcm(self, pcm_int16: bytes, sample_rate: int = SAMPLE_RATE) -> str:
@@ -191,3 +269,18 @@ def record_utterance_vad(
     audio = np.concatenate(chunks, axis=0).reshape(-1)
     audio = np.clip(audio, -1.0, 1.0)
     return (audio * 32767.0).astype(np.int16).tobytes()
+
+
+def _main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Prepare local ONNX Whisper speech model files.")
+    parser.add_argument("--download", dest="model_folder", default="whisper-small-quantized")
+    args = parser.parse_args(argv)
+    path = download_local_whisper_model(args.model_folder)
+    print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

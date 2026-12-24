@@ -28,7 +28,15 @@ from .. import __version__
 from ..audio.stt import find_local_model_dir
 from ..client.mlx_local import MLXReflexClient, detect_apple_silicon_profile
 from ..client.planner import provider_dicts
-from ..config import config_path, display_endpoint, load_config, load_stored_config, save_config
+from ..config import (
+    Config,
+    config_path,
+    display_endpoint,
+    load_config,
+    load_stored_config,
+    save_config,
+    validate_origin_credentials,
+)
 from ..core.privacy import PrivacyPolicy, evaluate_app_policy
 from ..engine.loop import make_client
 from ..engine.session import TaskSession, TaskStopped
@@ -433,9 +441,12 @@ class UIRuntime:
                 break
         return {"windows": choices, "auto_owners": owners}
 
-    def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
-        cfg = load_stored_config()
-        explicit_keys = set()
+    @staticmethod
+    def _apply_config_patch(base: Config, patch: dict[str, Any]) -> tuple[Config, set[str]]:
+        from dataclasses import replace
+
+        cfg = replace(base)
+        explicit_keys: set[str] = set()
         for key in ("reflex_url", "mlx_url", "ollama_url", "planner_url"):
             if key not in patch:
                 continue
@@ -520,24 +531,57 @@ class UIRuntime:
                 if type(patch[key]) is not bool:
                     raise ValueError(f"{key} must be a JSON boolean")
                 setattr(cfg, key, patch[key])
+        return cfg, explicit_keys
 
+    def update_config(self, patch: dict[str, Any]) -> dict[str, Any]:
+        cfg, explicit_keys = self._apply_config_patch(load_stored_config(), patch)
         path = save_config(cfg, explicit_keys=explicit_keys)
         self._last_health["checked_at"] = 0.0
         self._log_event("config", "cyan", "Saved configuration", f"backend={cfg.backend}")
         return {"ok": True, "path": str(path), "status": self.get_status(check_health=True)}
 
-    def test_engine(self, target: str) -> dict[str, Any]:
-        cfg = load_config()
+    def test_engine(self, target_or_payload: str | dict[str, Any]) -> dict[str, Any]:
+        if isinstance(target_or_payload, dict):
+            payload = target_or_payload
+            has_draft = any(
+                k in payload
+                for k in (
+                    "backend",
+                    "reflex_url",
+                    "reflex_model",
+                    "remote_protocol",
+                    "api_key",
+                    "mlx_mode",
+                    "mlx_url",
+                    "mlx_model",
+                    "ollama_url",
+                    "ollama_model",
+                )
+            )
+            if has_draft:
+                previous = load_stored_config()
+                cfg, explicit_keys = self._apply_config_patch(load_config(), payload)
+                validate_origin_credentials(previous, cfg, explicit_keys=explicit_keys)
+                target = str(payload.get("target") or cfg.backend or "remote")
+            else:
+                cfg = load_config()
+                target = str(payload.get("target") or "remote")
+        else:
+            cfg = load_config()
+            target = str(target_or_payload or "remote")
+
         if target == "mlx":
             client = MLXReflexClient(mlx_url=cfg.mlx_url, model=cfg.mlx_model, mode=cfg.mlx_mode)
         elif target == "ollama":
             ol_base = cfg.ollama_url.rstrip("/")
             ol_v1 = ol_base if ol_base.endswith("/v1") else f"{ol_base}/v1"
             client = MLXReflexClient(mlx_url=ol_v1, model=cfg.ollama_model, mode="openai_http")
+        elif target == "auto":
+            client = make_client(cfg)
         else:
-            cfg_copy = load_config()
-            cfg_copy.backend = "remote"
-            client = make_client(cfg_copy)
+            from dataclasses import replace
+
+            client = make_client(replace(cfg, backend="remote"))
         ok, models, ms = client.health()
         self._log_event(
             "engine",
@@ -793,6 +837,8 @@ class UIRuntime:
                 pass
             url = f"x-apple.systempreferences:com.apple.preference.security?{pane}"
             subprocess.Popen(["/usr/bin/open", url])
+            with self._lock:
+                self._permissions_at = 0.0
             return {"ok": True, "pane": pane}
 
         if action == "open_config":
@@ -869,7 +915,8 @@ class UIRuntime:
                             sys.executable,
                             "--target",
                             str(extras_dir),
-                            "onnx-asr>=0.10.0",
+                            "onnx-asr>=0.13.0",
+                            "onnxruntime>=1.20.0,<1.24",
                             "sounddevice>=0.5.0",
                         ]
                     elif importlib.util.find_spec("pip") is not None:
@@ -880,7 +927,8 @@ class UIRuntime:
                             "install",
                             "--target",
                             str(extras_dir),
-                            "onnx-asr>=0.10.0",
+                            "onnx-asr>=0.13.0",
+                            "onnxruntime>=1.20.0,<1.24",
                             "sounddevice>=0.5.0",
                         ]
                     else:
@@ -896,11 +944,20 @@ class UIRuntime:
                         "install",
                         "--python",
                         sys.executable,
-                        "onnx-asr>=0.10.0",
+                        "onnx-asr>=0.13.0",
+                        "onnxruntime>=1.20.0,<1.24",
                         "sounddevice>=0.5.0",
                     ]
                 else:
-                    cmd = [sys.executable, "-m", "pip", "install", "onnx-asr>=0.10.0", "sounddevice>=0.5.0"]
+                    cmd = [
+                        sys.executable,
+                        "-m",
+                        "pip",
+                        "install",
+                        "onnx-asr>=0.13.0",
+                        "onnxruntime>=1.20.0,<1.24",
+                        "sounddevice>=0.5.0",
+                    ]
 
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
                 if proc.returncode != 0:
@@ -912,7 +969,7 @@ class UIRuntime:
                     self._log_event("voice", "red", "离线语音安装失败", err_tail[0][:100])
                     return
 
-                # Verify importability & warm default quantized Whisper model if not already cached
+                # Verify importability & persist quantized Whisper model files where restart detects them
                 if extras_dir is not None and str(extras_dir) not in sys.path:
                     sys.path.append(str(extras_dir))
                 importlib.invalidate_caches()
@@ -933,17 +990,19 @@ class UIRuntime:
                         warm_env["PYTHONPATH"] = ":".join(parts)
                         warm_kwargs["env"] = warm_env
                     warm = subprocess.run(
-                        [sys.executable, "-c", "import onnx_asr; onnx_asr.load_model('whisper-base')"],
+                        [sys.executable, "-m", "reflexdive.audio.stt", "--download", cfg.speech_model],
                         **warm_kwargs,
                     )
                     if warm.returncode != 0:
-                        # Runtime itself is installed; model can download on first mic press
+                        err_tail = (warm.stderr or warm.stdout or "").strip().splitlines()[-1:] or [
+                            "Whisper model download failed"
+                        ]
                         with self._lock:
                             self._voice_install = {
-                                "status": "installed",
-                                "detail": "Runtime ready (model downloads on first use)",
+                                "status": "error",
+                                "detail": f"Runtime installed, but model download failed: {err_tail[0][:100]}",
                             }
-                        self._log_event("voice", "green", "离线语音运行库已就绪", "首次使用自动缓存模型")
+                        self._log_event("voice", "red", "离线语音模型下载失败", err_tail[0][:100])
                         return
 
                 with self._lock:
@@ -1328,7 +1387,7 @@ def create_ui_server(
                     runtime.save_tour_preference(show_on_launch)
                     self._send_json(200, {"show_on_launch": show_on_launch})
                 elif parts.path == "/api/test":
-                    self._send_json(200, runtime.test_engine(str(body.get("target") or "remote")))
+                    self._send_json(200, runtime.test_engine(body))
                 elif parts.path == "/api/action":
                     self._send_json(200, runtime.run_action(body))
                 elif parts.path == "/api/sim/run":

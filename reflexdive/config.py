@@ -349,10 +349,10 @@ def _decode(raw: dict[str, Any], env: Mapping[str, str]) -> Config:
     )
 
 
-def save_config(cfg: Config, path: Path | None = None, *, explicit_keys: Collection[str] = ()) -> Path:
-    """Save the profile. Only mark keys explicitly entered or cleared by the user."""
-    selected = config_path(path)
-    previous = load_stored_config(selected)
+def validate_origin_credentials(
+    previous: Config, cfg: Config, *, explicit_keys: Collection[str] = ()
+) -> None:
+    """Refuse reusing a saved or process API key when switching an endpoint's origin."""
     for url_field, key, urls, keys in (
         ("reflex_url", "api_key", _DECISION_URLS, _DECISION_KEYS),
         ("planner_url", "planner_api_key", ("REFLEXDIVE_PLANNER_URL",), ("REFLEXDIVE_PLANNER_API_KEY",)),
@@ -370,6 +370,13 @@ def save_config(cfg: Config, path: Path | None = None, *, explicit_keys: Collect
             raise ValueError(
                 f"Pair the environment API key with {urls[0]} or unset it before changing {url_field}"
             )
+
+
+def save_config(cfg: Config, path: Path | None = None, *, explicit_keys: Collection[str] = ()) -> Path:
+    """Save the profile. Only mark keys explicitly entered or cleared by the user."""
+    selected = config_path(path)
+    previous = load_stored_config(selected)
+    validate_origin_credentials(previous, cfg, explicit_keys=explicit_keys)
     return _replace_config(cfg, selected)
 
 

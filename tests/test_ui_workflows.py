@@ -264,6 +264,51 @@ def test_engine_test_uses_requested_backend_without_switching_the_saved_backend(
     assert config.load_config() == cfg and menu.rt._events[0]["level"] == "red"
 
 
+def test_engine_test_validates_unsaved_draft_without_saving_or_leaking_key(menu):
+    saved = config.Config(
+        backend="remote",
+        reflex_url="https://saved.example.invalid/v1",
+        reflex_model="saved-model",
+        api_key="saved-secret",
+    )
+    config.save_config(saved)
+    original_bytes = menu.config.read_bytes()
+
+    # Testing a draft with a new origin while keeping the saved key must be rejected (400).
+    code, err = menu.call(
+        "/api/test",
+        {
+            "backend": "remote",
+            "reflex_url": "https://other.example.invalid/v1",
+            "reflex_model": "draft-model",
+            "api_key": "__KEEP__",
+        },
+    )
+    assert code == 400 and "origin" in err["error"]
+    menu.client.health.assert_not_called()
+
+    # Providing an explicit key for the new origin tests the draft without modifying config.toml.
+    menu.client.health.return_value = (True, ["draft-model"], 42.6)
+    code, data = menu.call(
+        "/api/test",
+        {
+            "backend": "remote",
+            "reflex_url": "https://other.example.invalid/v1",
+            "reflex_model": "draft-model",
+            "remote_protocol": "openai",
+            "api_key": "draft-secret",
+        },
+    )
+    assert code == 200 and data == {"ok": True, "models": ["draft-model"], "ms": 42.6, "target": "remote"}
+    tested_cfg = ui.make_client.call_args.args[0]
+    assert tested_cfg.reflex_url == "https://other.example.invalid/v1"
+    assert tested_cfg.reflex_model == "draft-model"
+    assert tested_cfg.remote_protocol == "openai"
+    assert tested_cfg.api_key == "draft-secret"
+    assert menu.config.read_bytes() == original_bytes
+    assert config.load_stored_config() == saved
+
+
 @pytest.mark.parametrize("path", ["/api/windows", "/api/status", "/api/recipes"])
 def test_protected_menu_data_rejects_missing_token_and_nonlocal_origin(menu, path):
     assert menu.call(path, auth=False)[0] == 401
@@ -501,12 +546,59 @@ def test_optional_voice_runtime_install_is_deduplicated_and_reports_partial_fail
     assert len(menu.jobs) == 1
     menu.jobs.pop()()
     status = menu.rt._voice_install
-    assert status["status"] == ("error" if failure in ("timeout", "installer") else "installed")
+    assert status["status"] == ("error" if failure in ("timeout", "installer", "model") else "installed")
     if failure == "model":
-        assert "first use" in status["detail"]
+        assert "download failed" in status["detail"]
     assert menu.proc.run.call_count == (1 if failure in ("timeout", "installer") else 2)
     assert menu.proc.run.call_args_list[0].args[0][:3] == ["/fake/uv", "pip", "install"]
+    if failure in (None, "model"):
+        download_cmd = menu.proc.run.call_args_list[1].args[0]
+        assert download_cmd[1:4] == ["-m", "reflexdive.audio.stt", "--download"]
     menu.proc.Popen.assert_not_called()
+
+
+def test_voice_install_persists_across_restart_when_weights_present(menu, tmp_path, monkeypatch):
+    import importlib.util
+    import shutil
+    from pathlib import Path
+
+    from reflexdive.audio import stt
+
+    monkeypatch.setattr(ui, "find_local_model_dir", stt.find_local_model_dir)
+    monkeypatch.setattr(shutil, "which", lambda name: "/fake/uv")
+
+    def fake_run(cmd, **kwargs):
+        if len(cmd) >= 5 and cmd[1:4] == ["-m", "reflexdive.audio.stt", "--download"]:
+            model_dir = Path.home() / ".reflexdive" / "models" / cmd[4]
+            model_dir.mkdir(parents=True, exist_ok=True)
+            for name in (
+                "config.json",
+                "vocab.json",
+                "added_tokens.json",
+                "encoder_model_quantized.onnx",
+                "decoder_model_merged_quantized.onnx",
+            ):
+                (model_dir / name).write_bytes(b"ok")
+        return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+    menu.proc.run.side_effect = fake_run
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name: object() if name in ("onnx_asr", "sounddevice") else None,
+    )
+    code, data = menu.call("/api/action", dict(action="install_voice"))
+    assert code == 200 and data["status"] == "installing"
+    menu.jobs.pop()()
+    assert menu.rt._voice_install["status"] == "installed"
+
+    # Simulate full quit and restart with a fresh UIRuntime (in-memory voice_install resets to idle).
+    restarted = ui.UIRuntime(auth_token="test-token")
+    perms = restarted.get_status()["permissions"]
+    assert perms["voice_install"]["status"] == "idle"
+    assert perms["voice_runtime"] is True
+    assert perms["whisper_weights"] is True
+    assert perms["local_whisper"] is True
 
 
 def test_bundled_voice_install_targets_writable_user_extras_dir(menu, tmp_path, monkeypatch):
