@@ -464,6 +464,11 @@
       <h3 class="tour-title" id="tourTitle"></h3>
       <p class="tour-desc" id="tourDesc"></p>
       <p class="tour-tip" id="tourTip" hidden></p>
+      <label class="tour-preference">
+        <input id="tourNoAutoShow" type="checkbox" disabled />
+        <span data-i18n="tour_no_auto_show">不再自动弹出引导</span>
+      </label>
+      <p class="tour-preference-error" id="tourPreferenceError" role="status" hidden data-i18n="tour_preference_error">无法保存引导偏好，请重试。</p>
       <div class="tour-foot">
         <div class="tour-dots" id="tourDots" aria-hidden="true"></div>
         <div class="tour-actions">

@@ -120,6 +120,26 @@ def menu(tmp_path, monkeypatch):
     )
 
 
+def test_tour_opt_out_applies_to_the_current_macos_installation(menu, monkeypatch):
+    route = "/api/tour-preference"
+    config.save_config(config.Config(reflex_model="retained", planner_provider="none"))
+    original_config = menu.config.read_bytes()
+    assert menu.call(route, {"show_on_launch": False}) == (200, {"show_on_launch": False})
+    variable = "REFLEXDIVE_MACOS_INSTALLATION_ID"
+    monkeypatch.setitem(menu.env, variable, "first-copy")
+    ui.UIRuntime().save_tour_preference(False)
+    assert ui.UIRuntime().get_tour_preference() is False
+
+    monkeypatch.setitem(menu.env, variable, "second-copy")
+    assert ui.UIRuntime().get_tour_preference() is True
+    ui.UIRuntime().save_tour_preference(False)
+    assert ui.UIRuntime().get_tour_preference() is False
+    ui.UIRuntime().save_tour_preference(True)
+    assert ui.UIRuntime().get_tour_preference() is True
+    assert menu.call(route) == (200, {"show_on_launch": False})
+    assert menu.config.read_bytes() == original_config
+
+
 @pytest.mark.parametrize("key", ["allow_mouse_fallback", "draw_som_tags", "use_ocr"])
 def test_string_false_never_enables_an_option_or_saves_a_partial_patch(menu, key):
     config.save_config(config.Config(reflex_model="previous", planner_provider="none"))

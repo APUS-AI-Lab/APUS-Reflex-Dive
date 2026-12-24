@@ -1,4 +1,4 @@
-"""The menu bar shell must deliver editing commands to the WebKit responder."""
+"""Behavior of the native menu bar launcher."""
 
 from pathlib import Path
 
@@ -58,3 +58,55 @@ print(commandSearchPath(environment: ["PATH": "/usr/bin:/bin:/usr/bin:.:relative
     assert str(versions / "v22.18.0/bin") in paths
     assert str(versions / "v24.1.0/bin") not in paths
     assert len(paths) == len(set(paths)) and all(p.startswith("/") for p in paths)
+
+
+def test_screen_recording_setup_tracks_the_running_ad_hoc_signature(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    import pytest
+
+    if sys.platform != "darwin" or not shutil.which("swiftc"):
+        pytest.skip("requires Swift on macOS")
+    source = (ROOT / "scripts/macos_app_main.swift").read_text()
+    program = tmp_path / "screen-recording.swift"
+    executable = tmp_path / "screen-recording"
+    program.write_text(
+        source.split("final class AppDelegate", 1)[0]
+        + """
+final class MemoryDefaults: UserDefaults {
+    private var values = [String: Data]()
+    override func data(forKey key: String) -> Data? { values[key] }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value as? Data }
+}
+
+let defaults = MemoryDefaults()
+let installed = currentAdHocCodeHash()!
+let rebuilt = Data(repeating: 1, count: installed.count)
+let authorized = Data(repeating: 2, count: installed.count)
+let shouldNotCheck = { () -> Bool in fatalError("Unexpected permission check") }
+precondition(!shouldOfferScreenRecordingSetup(codeHash: nil, defaults: defaults, hasAccess: shouldNotCheck))
+precondition(shouldOfferScreenRecordingSetup(codeHash: installed, defaults: defaults, hasAccess: { false }))
+precondition(!shouldOfferScreenRecordingSetup(codeHash: installed, defaults: defaults, hasAccess: shouldNotCheck))
+precondition(shouldOfferScreenRecordingSetup(codeHash: rebuilt, defaults: defaults, hasAccess: { false }))
+precondition(!shouldOfferScreenRecordingSetup(codeHash: authorized, defaults: defaults, hasAccess: { true }))
+precondition(!shouldOfferScreenRecordingSetup(codeHash: authorized, defaults: defaults, hasAccess: shouldNotCheck))
+print(installed.map { String(format: "%02x", $0) }.joined())
+"""
+    )
+    subprocess.run(
+        ["swiftc", "-module-cache-path", str(tmp_path / "modules"), program, "-o", executable],
+        check=True,
+        timeout=120,
+    )
+    subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", executable], check=True, timeout=10)
+    signature = subprocess.run(
+        ["/usr/bin/codesign", "-d", "--verbose=4", executable],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    ).stderr
+    fingerprint = subprocess.check_output([executable], text=True, timeout=10).strip()
+    assert f"CDHash={fingerprint}" in signature.splitlines()

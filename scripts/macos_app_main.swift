@@ -4,8 +4,35 @@
 // - Zero Electron bloat; authenticates loopback UI backend with per-launch random token
 
 import AppKit
+import CoreGraphics
+import Darwin
 import Foundation
+import Security
 import WebKit
+
+func currentAdHocCodeHash() -> Data? {
+    var code: SecCode?
+    guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
+    var staticCode: SecStaticCode?
+    guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
+    var signingInfo: CFDictionary?
+    let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+    let adHocSignatureFlag: UInt32 = 0x0002 // kSecCodeSignatureAdhoc in CSCommon.h
+    guard SecCodeCopySigningInformation(staticCode, flags, &signingInfo) == errSecSuccess,
+          let info = signingInfo as? [String: Any],
+          let signatureFlags = info[kSecCodeInfoFlags as String] as? UInt32,
+          signatureFlags & adHocSignatureFlag != 0 else { return nil }
+    return info[kSecCodeInfoUnique as String] as? Data
+}
+
+func shouldOfferScreenRecordingSetup(
+    codeHash: Data?, defaults: UserDefaults, hasAccess: () -> Bool
+) -> Bool {
+    let key = "ScreenRecordingSetupCodeHash"
+    guard let codeHash, defaults.data(forKey: key) != codeHash else { return false }
+    defaults.set(codeHash, forKey: key)
+    return !hasAccess()
+}
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var openingTarget: (id: Int, pid: Int)?
@@ -59,7 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     func startBackend(using python: String) {
-        let env = bundledPythonEnvironment(source: resDirPath, pythonPath: python)
+        var env = bundledPythonEnvironment(source: resDirPath, pythonPath: python)
+        env["REFLEXDIVE_MACOS_INSTALLATION_ID"] = bundleInstallationID()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: python)
         proc.arguments = [
@@ -203,6 +231,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         contextMenu = NSMenu()
         contextMenu.addItem(withTitle: "Open Control Center", action: #selector(openPopover(_:)), keyEquivalent: "")
         contextMenu.addItem(withTitle: "Open Studio in Browser", action: #selector(openInBrowser(_:)), keyEquivalent: "")
+        let adHocCodeHash = currentAdHocCodeHash()
+        if adHocCodeHash != nil {
+            let title = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+                ? "设置录屏授权…" : "Set Up Screen Recording…"
+            contextMenu.addItem(withTitle: title, action: #selector(setUpScreenRecording(_:)), keyEquivalent: "")
+        }
         contextMenu.addItem(NSMenuItem.separator())
         contextMenu.addItem(withTitle: "Restart APUS Reflex Dive", action: #selector(restartApp(_:)), keyEquivalent: "")
         contextMenu.addItem(withTitle: "Quit APUS Reflex Dive", action: #selector(quitApp(_:)), keyEquivalent: "q")
@@ -240,7 +274,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
         // Automatically reveal the Menu Bar Popover on launch so the user gets immediate visual feedback
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            self?.openPopover(nil)
+            guard let self else { return }
+            self.openPopover(nil)
+            if shouldOfferScreenRecordingSetup(
+                codeHash: adHocCodeHash, defaults: .standard, hasAccess: CGPreflightScreenCaptureAccess
+            ) {
+                self.setUpScreenRecording(nil)
+            }
+        }
+    }
+
+    @objc func setUpScreenRecording(_ sender: Any?) {
+        guard let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
+              let bundleID = Bundle.main.bundleIdentifier else { return }
+        if CGPreflightScreenCaptureAccess() {
+            NSWorkspace.shared.open(settings)
+            return
+        }
+
+        let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let alert = NSAlert()
+        alert.messageText = chinese ? "为当前版本设置录屏授权" : "Set up Screen Recording for this build"
+        alert.informativeText = chinese
+            ? "当前版本没有生效的录屏授权。继续会清除 APUS Reflex Dive 的旧录屏记录。请在 macOS 中允许当前版本录屏，再按系统提示重新打开应用。"
+            : "This build needs Screen Recording access. Continue to clear the app’s previous entry, then allow this build in macOS and reopen it when prompted."
+        alert.addButton(withTitle: chinese ? "重新申请授权" : "Request Access Again")
+        alert.addButton(withTitle: chinese ? "稍后" : "Later")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let reset = Process()
+        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        reset.arguments = ["reset", "ScreenCapture", bundleID]
+        do {
+            try reset.run()
+            reset.waitUntilExit()
+            if reset.terminationStatus == 0 {
+                if !CGRequestScreenCaptureAccess() {
+                    NSWorkspace.shared.open(settings)
+                }
+                return
+            }
+        } catch {
+            NSLog("Could not reset Screen Recording access: \(error)")
+        }
+
+        let failure = NSAlert()
+        failure.messageText = chinese ? "系统未能清除旧录屏记录" : "macOS could not clear the old Screen Recording entry"
+        failure.informativeText = chinese
+            ? "请在系统设置中移除 APUS Reflex Dive，再添加当前版本并开启录屏授权。"
+            : "Remove APUS Reflex Dive in System Settings, then add this copy and enable Screen Recording."
+        failure.addButton(withTitle: chinese ? "打开系统设置" : "Open System Settings")
+        failure.addButton(withTitle: chinese ? "稍后" : "Later")
+        if failure.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(settings)
         }
     }
 
@@ -360,6 +447,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         stopBackend()
     }
+}
+
+func bundleInstallationID() -> String {
+    let bundleURL = Bundle.main.bundleURL.resolvingSymlinksInPath()
+    var info = stat()
+    guard lstat(bundleURL.path, &info) == 0 else {
+        return UUID().uuidString
+    }
+    // A new copy has a different file identity even when the version and creation date are preserved.
+    let birth = info.st_birthtimespec
+    return "\(info.st_ino)-\(birth.tv_sec)-\(birth.tv_nsec)"
 }
 
 // Finder supplies a minimal PATH. Discover and run CLIs with the same search
