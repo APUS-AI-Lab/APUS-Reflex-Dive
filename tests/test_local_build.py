@@ -323,7 +323,7 @@ def test_self_contained_runtime_collects_only_core_dependencies():
 
     dists = mod._collect_core_distributions(ROOT / "pyproject.toml")
     names = {mod._canonical_name(d.metadata["Name"]) for d in dists}
-    assert "pillow" in names
+    assert {"numpy", "pillow"} <= names
     if sys.platform == "darwin":
         assert {
             "pyobjc-core",
