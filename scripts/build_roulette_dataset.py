@@ -66,12 +66,15 @@ def _read_video_cv2(path: Path, *, target_fps: float = 15.0, max_edge: int = 720
             h, w = bgr.shape[:2]
             if max(w, h) > max_edge:
                 sc = max_edge / float(max(w, h))
-                bgr = cv2.resize(bgr, (max(2, int(w * sc)), max(2, int(h * sc))), interpolation=cv2.INTER_AREA)
+                bgr = cv2.resize(
+                    bgr, (max(2, int(w * sc)), max(2, int(h * sc))), interpolation=cv2.INTER_AREA
+                )
             frames_rgb.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
             times.append(idx / src_fps)
         idx += 1
     cap.release()
     return frames_rgb, times
+
 
 REAL_DIR = Path("/tmp/roulette-real-videos")
 OUT_DIR = Path("/tmp/roulette-yolo-dataset")
@@ -257,14 +260,24 @@ def _extract_ball_boxes_offline(
             # Verify real temporal contrast against median background OR high conf (>0.75)
             ix0, iy0 = max(0, int(x1)), max(0, int(y1))
             ix1, iy1 = min(w, int(x2) + 1), min(h, int(y2) + 1)
-            diff_max = float(np.max(np.abs(rgb[iy0:iy1, ix0:ix1].astype(np.float32) - med_rgb[iy0:iy1, ix0:ix1])))
+            diff_max = float(
+                np.max(np.abs(rgb[iy0:iy1, ix0:ix1].astype(np.float32) - med_rgb[iy0:iy1, ix0:ix1]))
+            )
             if conf >= 0.72 or diff_max > 18.0:
                 raw.append((k, cx, cy, bw, bh, conf))
         # Reject isolated single-frame jumps (>90px from both neighbors)
         out: dict[int, tuple[float, float, float, float]] = {}
         for i, (k, cx, cy, bw, bh, conf) in enumerate(raw):
-            ok_prev = i > 0 and (raw[i][0] - raw[i - 1][0] <= 3) and math.hypot(cx - raw[i - 1][1], cy - raw[i - 1][2]) < 110
-            ok_next = i + 1 < len(raw) and (raw[i + 1][0] - raw[i][0] <= 3) and math.hypot(cx - raw[i + 1][1], cy - raw[i + 1][2]) < 110
+            ok_prev = (
+                i > 0
+                and (raw[i][0] - raw[i - 1][0] <= 3)
+                and math.hypot(cx - raw[i - 1][1], cy - raw[i - 1][2]) < 110
+            )
+            ok_next = (
+                i + 1 < len(raw)
+                and (raw[i + 1][0] - raw[i][0] <= 3)
+                and math.hypot(cx - raw[i + 1][1], cy - raw[i + 1][2]) < 110
+            )
             if ok_prev or ok_next or conf >= 0.80:
                 out[k] = (cx, cy, bw, bh)
         return out
@@ -301,7 +314,9 @@ def _extract_ball_boxes_offline(
         mask = outer_ring & (diff > 28.0) & (luma > 140.0) & (sat < 85.0)
         if int(np.sum(mask)) < 4:
             continue
-        num_cc, labels, stats, centroids = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+        num_cc, labels, stats, centroids = cv2.connectedComponentsWithStats(
+            mask.astype(np.uint8), connectivity=8
+        )
         best = None
         for cid in range(1, num_cc):
             area = int(stats[cid, cv2.CC_STAT_AREA])
@@ -361,7 +376,7 @@ def _extract_ball_boxes_offline(
             sat = np.max(f, axis=2) - np.min(f, axis=2)
             diff = luma - med_luma
             # Local search disk around last known position
-            gate = ((xx - lx) ** 2 + (yy - ly) ** 2) <= (42.0 ** 2)
+            gate = ((xx - lx) ** 2 + (yy - ly) ** 2) <= (42.0**2)
             mask = full_ring & gate & (diff > 26.0) & (luma > 145.0) & (sat < 80.0)
             if int(np.sum(mask)) >= 5:
                 ys_m, xs_m = np.nonzero(mask)
@@ -410,7 +425,9 @@ def _apply_photometric_jitter(img: np.ndarray, rng: random.Random) -> np.ndarray
     """Apply realistic casino lighting / white-balance / neon / exposure jitter."""
     out = img.astype(np.float32)
     # Random per-channel gain (warm tungsten, cool LED, slight pink/cyan casino tint)
-    gains = np.array([rng.uniform(0.78, 1.24), rng.uniform(0.82, 1.20), rng.uniform(0.78, 1.26)], dtype=np.float32)
+    gains = np.array(
+        [rng.uniform(0.78, 1.24), rng.uniform(0.82, 1.20), rng.uniform(0.78, 1.26)], dtype=np.float32
+    )
     out = out * gains[None, None, :]
     # Exposure / contrast shift
     alpha = rng.uniform(0.72, 1.32)
@@ -461,7 +478,11 @@ def _embed_in_browser_canvas(
     out_size: int = 512,
 ):
     """Embed wheel inside a dark browser / live-casino UI canvas with hard-negative green '0' betting felt!"""
-    canvas = np.full((out_size, out_size, 3), (rng.randint(10, 28), rng.randint(14, 34), rng.randint(20, 44)), dtype=np.uint8)
+    canvas = np.full(
+        (out_size, out_size, 3),
+        (rng.randint(10, 28), rng.randint(14, 34), rng.randint(20, 44)),
+        dtype=np.uint8,
+    )
     # Draw fake bottom betting grid (including a GREEN '0' cell as hard negative!)
     if rng.random() < 0.75:
         gy0 = int(out_size * rng.uniform(0.66, 0.76))
@@ -493,7 +514,9 @@ def _embed_in_browser_canvas(
     ox = rng.randint(10, max(10, out_size - rw - 10))
     oy = rng.randint(10, max(10, int(out_size * 0.65) - rh))
     canvas[oy : oy + rh, ox : ox + rw] = small
-    new_boxes = [(cls, cx * scale + ox, cy * scale + oy, bw * scale, bh * scale) for cls, cx, cy, bw, bh in boxes]
+    new_boxes = [
+        (cls, cx * scale + ox, cy * scale + oy, bw * scale, bh * scale) for cls, cx, cy, bw, bh in boxes
+    ]
     return canvas, new_boxes
 
 
@@ -505,15 +528,13 @@ def _render_photorealistic_synthetic(
 ):
     """Render a richly domain-randomized physical European wheel (20°-90°, diverse wood/turret/glare/blur)."""
     # Random wood / table / casino palette
-    bg_palettes = [
-        (16, 20, 26), (22, 46, 32), (18, 28, 52), (38, 22, 18), (12, 12, 16), (48, 20, 42)
-    ]
+    bg_palettes = [(16, 20, 26), (22, 46, 32), (18, 28, 52), (38, 22, 18), (12, 12, 16), (48, 20, 42)]
     wood_palettes = [
-        ((78, 42, 22), (128, 76, 40)),   # classic mahogany
-        ((46, 26, 16), (82, 48, 28)),    # dark walnut (cbaezp-like)
-        ((122, 74, 34), (178, 122, 62)), # blond/amber oak (Evolution/Klaus-like)
-        ((28, 28, 34), (62, 64, 72)),    # matte black auto-roulette
-        ((96, 34, 24), (154, 66, 44)),   # cherry rosewood
+        ((78, 42, 22), (128, 76, 40)),  # classic mahogany
+        ((46, 26, 16), (82, 48, 28)),  # dark walnut (cbaezp-like)
+        ((122, 74, 34), (178, 122, 62)),  # blond/amber oak (Evolution/Klaus-like)
+        ((28, 28, 34), (62, 64, 72)),  # matte black auto-roulette
+        ((96, 34, 24), (154, 66, 44)),  # cherry rosewood
     ]
     img = Image.new("RGB", (size, size), rng.choice(bg_palettes))
     draw = ImageDraw.Draw(img)
@@ -544,7 +565,9 @@ def _render_photorealistic_synthetic(
     # Optional neon / LED rim halo (like Saturn 7 / Cammegh Halo)
     if rng.random() < 0.25:
         halo_col = rng.choice([(220, 60, 160), (60, 210, 240), (240, 180, 50), (80, 240, 120)])
-        draw.line(ring_pts(outer, 1.07) + [outer.polar_to_image(0.0, 1.07)], fill=halo_col, width=rng.randint(2, 5))
+        draw.line(
+            ring_pts(outer, 1.07) + [outer.polar_to_image(0.0, 1.07)], fill=halo_col, width=rng.randint(2, 5)
+        )
 
     # 8 brass/chrome diamond deflectors
     def_col = rng.choice([(220, 186, 98), (210, 215, 224), (175, 145, 72)])
@@ -593,10 +616,18 @@ def _render_photorealistic_synthetic(
     turret_h = (1.0 - aspect) * rx_out * rng.uniform(0.15, 0.45)
     t_r = rx_out * rng.uniform(0.10, 0.16)
     tur_col = rng.choice([(212, 176, 86), (205, 212, 222), (42, 44, 50)])
-    draw.ellipse([inner.cx - t_r, inner.cy - t_r * aspect - turret_h, inner.cx + t_r, inner.cy + t_r * aspect], fill=tur_col)
+    draw.ellipse(
+        [inner.cx - t_r, inner.cy - t_r * aspect - turret_h, inner.cx + t_r, inner.cy + t_r * aspect],
+        fill=tur_col,
+    )
     # Specular highlight on turret (HARD NEGATIVE for ball!)
     draw.ellipse(
-        [inner.cx - t_r * 0.35, inner.cy - turret_h - t_r * 0.35, inner.cx + t_r * 0.2, inner.cy - turret_h + t_r * 0.1],
+        [
+            inner.cx - t_r * 0.35,
+            inner.cy - turret_h - t_r * 0.35,
+            inner.cx + t_r * 0.2,
+            inner.cy - turret_h + t_r * 0.1,
+        ],
         fill=(248, 250, 255),
     )
 
@@ -607,7 +638,10 @@ def _render_photorealistic_synthetic(
         gx, gy = inner.polar_to_image(ga, gr)
         gw = rng.uniform(2.0, 6.0)
         gh = rng.uniform(1.5, 4.5)
-        draw.ellipse([gx - gw, gy - gh, gx + gw, gy + gh], fill=(rng.randint(215, 255), rng.randint(215, 255), rng.randint(220, 255)))
+        draw.ellipse(
+            [gx - gw, gy - gh, gx + gw, gy + gh],
+            fill=(rng.randint(215, 255), rng.randint(215, 255), rng.randint(220, 255)),
+        )
 
     # Hard-negative casino chips / betting felt outside wheel
     if rng.random() < 0.45:
@@ -616,7 +650,11 @@ def _render_photorealistic_synthetic(
             chy = rng.uniform(15, size - 15)
             if outer.image_to_polar(chx, chy)[1] > 1.22:
                 cr = rng.uniform(7, 14)
-                draw.ellipse([chx - cr, chy - cr * 0.8, chx + cr, chy + cr * 0.8], fill=(235, 235, 240), outline=(40, 40, 48))
+                draw.ellipse(
+                    [chx - cr, chy - cr * 0.8, chx + cr, chy + cr * 0.8],
+                    fill=(235, 235, 240),
+                    outline=(40, 40, 48),
+                )
 
     # Draw realistic rolling / dropping / settled white/ivory ball (with directional motion blur!)
     boxes: list[tuple[int, float, float, float, float]] = []
@@ -656,7 +694,10 @@ def _render_photorealistic_synthetic(
             for step in range(4, 0, -1):
                 tx, ty = el_b.polar_to_image(ball_ang - trail_rad * (step / 4.0), ball_r)
                 fade = int(175 + (4 - step) * 18)
-                draw.ellipse([tx - br * 0.88, ty - br * 0.88, tx + br * 0.88, ty + br * 0.88], fill=(fade, fade, fade - 6))
+                draw.ellipse(
+                    [tx - br * 0.88, ty - br * 0.88, tx + br * 0.88, ty + br * 0.88],
+                    fill=(fade, fade, fade - 6),
+                )
 
         if real_ball_patches and rng.random() < 0.45:
             bp = rng.choice(real_ball_patches)
@@ -668,7 +709,10 @@ def _render_photorealistic_synthetic(
             img.paste(bp_pil, (int(bx - bsz // 2), int(by - bsz // 2)), m)
         else:
             iv = rng.randint(220, 255)
-            draw.ellipse([bx - br, by - br, bx + br, by + br], fill=(iv, iv - rng.randint(0, 8), iv - rng.randint(0, 16)))
+            draw.ellipse(
+                [bx - br, by - br, bx + br, by + br],
+                fill=(iv, iv - rng.randint(0, 8), iv - rng.randint(0, 16)),
+            )
             draw.ellipse([bx - br * 0.45, by - br * 0.45, bx + br * 0.1, by + br * 0.1], fill=(255, 255, 255))
 
         bb = max(14.0, br * 2.8)
@@ -680,7 +724,9 @@ def _render_photorealistic_synthetic(
     return arr, boxes
 
 
-def _draw_audit_sheet(samples: list[tuple[np.ndarray, list[tuple[int, float, float, float, float]], str]], out_path: Path):
+def _draw_audit_sheet(
+    samples: list[tuple[np.ndarray, list[tuple[int, float, float, float, float]], str]], out_path: Path
+):
     if not samples:
         return
     cols, tw, th, hh = 4, 320, 240, 26
@@ -694,7 +740,9 @@ def _draw_audit_sheet(samples: list[tuple[np.ndarray, list[tuple[int, float, flo
         vis = rgb.copy()
         for cls, cx, cy, bw, bh in boxes:
             col = (255, 130, 30) if cls == 0 else (40, 235, 90)
-            cv2.rectangle(vis, (int(cx - bw / 2), int(cy - bh / 2)), (int(cx + bw / 2), int(cy + bh / 2)), col, 2)
+            cv2.rectangle(
+                vis, (int(cx - bw / 2), int(cy - bh / 2)), (int(cx + bw / 2), int(cy + bh / 2)), col, 2
+            )
         im = Image.fromarray(vis).resize((tw, th), Image.Resampling.BILINEAR)
         canvas.paste(im, (x0, y0 + hh))
         draw.rectangle([x0, y0, x0 + tw, y0 + hh], fill=(28, 32, 42))
@@ -793,7 +841,9 @@ def main():
 
             # 2. For training frames: also emit 1 zoomed-out browser/casino embed (teaches small-wheel detection!)
             if split == "train" and i % 2 == 0:
-                img_emb, boxes_emb = _embed_in_browser_canvas(_apply_photometric_jitter(img_roi, rng), boxes_roi, rng, 512)
+                img_emb, boxes_emb = _embed_in_browser_canvas(
+                    _apply_photometric_jitter(img_roi, rng), boxes_roi, rng, 512
+                )
                 _save_yolo_sample(img_emb, boxes_emb, f"real_{tag}_ui_{k:04d}", "train")
                 n_real_train += 1
 

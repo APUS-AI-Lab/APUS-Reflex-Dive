@@ -180,9 +180,7 @@ class VisionPatchTracker:
             cg, _keepalive = _pil_to_cgimage_rgba(small)
             req = Vision.VNTrackObjectRequest.alloc().initWithDetectedObjectObservation_(self._obs)
             level = (
-                Vision.VNRequestTrackingLevelAccurate
-                if self.accurate
-                else Vision.VNRequestTrackingLevelFast
+                Vision.VNRequestTrackingLevelAccurate if self.accurate else Vision.VNRequestTrackingLevelFast
             )
             req.setTrackingLevel_(level)
             ok, err = self._seq_handler.performRequests_onCGImage_error_([req], cg, None)

@@ -57,7 +57,11 @@ def _annotate_keyframe(
 
     # 2. Dashed predicted future ball trajectory arc & drop-point crosshair projected into camera view
     if snap.predicted_path_angles and len(snap.predicted_path_angles) >= 2:
-        r_arc = snap.ball_radius_norm if (snap.ball_radius_norm and 0.65 <= snap.ball_radius_norm <= 1.12) else 0.96
+        r_arc = (
+            snap.ball_radius_norm
+            if (snap.ball_radius_norm and 0.65 <= snap.ball_radius_norm <= 1.12)
+            else 0.96
+        )
         arc_pts = [geom.outer_track.polar_to_image(ang, r_arc) for ang in snap.predicted_path_angles]
         arc_col = (249, 115, 22) if snap.locked else (250, 204, 21)
         _draw_dashed_polyline(draw, arc_pts, fill=arc_col, width=3, dash_stride=2)

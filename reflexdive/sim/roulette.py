@@ -754,7 +754,9 @@ class RouletteSimulator(WorldSimulator):
                 b_ang = wrap_angle(self._fitted_theta_b0 + self._ball_sign * tr_c)
             r_ang = obs.rotor_angle
             if r_ang is None and len(self._rotor_pts) >= 2:
-                r_ang = wrap_angle(self._fitted_theta_r0 + self._fitted_omega_r * max(0.0, t_cur - self._t_ref))
+                r_ang = wrap_angle(
+                    self._fitted_theta_r0 + self._fitted_omega_r * max(0.0, t_cur - self._t_ref)
+                )
             drop_ang: float | None = None
             path: list[float] = []
             if (
@@ -858,7 +860,9 @@ class RouletteSimulator(WorldSimulator):
         rmse_quality = (
             1.0
             if self._fitted_ball_rmse <= self.params.max_fit_rmse_rad
-            else max(0.35, self.params.max_fit_rmse_rad / max(self.params.max_fit_rmse_rad, self._fitted_ball_rmse))
+            else max(
+                0.35, self.params.max_fit_rmse_rad / max(self.params.max_fit_rmse_rad, self._fitted_ball_rmse)
+            )
         )
         progress = min(
             96.0,

@@ -524,16 +524,15 @@ class RouletteFrameTracker:
             angs = [inner_prev.image_to_polar(x, y)[0] for x, y in pts]
             # Check circular coverage via angular spread
             sorted_a = sorted(angs)
-            gaps = [
-                (sorted_a[(i + 1) % len(sorted_a)] - sorted_a[i]) % TWO_PI for i in range(len(sorted_a))
-            ]
+            gaps = [(sorted_a[(i + 1) % len(sorted_a)] - sorted_a[i]) % TWO_PI for i in range(len(sorted_a))]
             coverage = TWO_PI - max(gaps)
             if coverage >= 2.95:  # >= 170 degrees
                 try:
                     fitted_in = fit_ellipse_from_rim_points(pts)
                     if (
                         min(fitted_in.rx, fitted_in.ry) >= 16.0
-                        and max(fitted_in.rx, fitted_in.ry) <= max(self.geometry.width, self.geometry.height) * 0.49
+                        and max(fitted_in.rx, fitted_in.ry)
+                        <= max(self.geometry.width, self.geometry.height) * 0.49
                     ):
                         # Scale slightly outward from pocket center to pocket outer rim (~1.08x)
                         new_inner = EllipseModel(
@@ -562,9 +561,7 @@ class RouletteFrameTracker:
             outer_prev = self.geometry.outer_track
             angs = [outer_prev.image_to_polar(x, y)[0] for x, y in pts]
             sorted_a = sorted(angs)
-            gaps = [
-                (sorted_a[(i + 1) % len(sorted_a)] - sorted_a[i]) % TWO_PI for i in range(len(sorted_a))
-            ]
+            gaps = [(sorted_a[(i + 1) % len(sorted_a)] - sorted_a[i]) % TWO_PI for i in range(len(sorted_a))]
             coverage = TWO_PI - max(gaps)
             if coverage >= 2.45:  # >= 140 degrees
                 try:
@@ -581,7 +578,8 @@ class RouletteFrameTracker:
                         )
                     if (
                         min(fitted_out.rx, fitted_out.ry) >= 22.0
-                        and max(fitted_out.rx, fitted_out.ry) <= max(self.geometry.width, self.geometry.height) * 0.50
+                        and max(fitted_out.rx, fitted_out.ry)
+                        <= max(self.geometry.width, self.geometry.height) * 0.50
                     ):
                         new_outer = EllipseModel(
                             cx=fitted_out.cx,
@@ -967,10 +965,7 @@ class RouletteFrameTracker:
             if bool(np.any(ball_mask)):
                 ann_w = np.where((rn_o[ball_mask] >= 0.82) & (rn_o[ball_mask] <= 1.09), 1.35, 0.72)
                 scores = (
-                    diff_pos[ball_mask]
-                    * (luma[ball_mask] / 255.0)
-                    * ann_w
-                    * (1.0 - sat[ball_mask] / 180.0)
+                    diff_pos[ball_mask] * (luma[ball_mask] / 255.0) * ann_w * (1.0 - sat[ball_mask] / 180.0)
                 )
                 b_th = th_o[ball_mask]
                 if pred_ball_theta is not None:

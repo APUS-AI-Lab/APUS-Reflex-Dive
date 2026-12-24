@@ -22,14 +22,20 @@ DEFAULT_INSTALL_DIR = Path.home() / ".reflexdive" / "models"
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Train YOLOv8n 2-class roulette detector & export CoreML FP16")
+    parser = argparse.ArgumentParser(
+        description="Train YOLOv8n 2-class roulette detector & export CoreML FP16"
+    )
     parser.add_argument("--data", default=str(DEFAULT_DATA))
     parser.add_argument("--epochs", type=int, default=35)
     parser.add_argument("--imgsz", type=int, default=512)
     parser.add_argument("--batch", type=int, default=32)
     parser.add_argument("--weights", default="yolov8n.pt")
-    parser.add_argument("--install-user", action="store_true", help="Copy exported .mlpackage to ~/.reflexdive/models/")
-    parser.add_argument("--install-repo", action="store_true", help="Copy exported .mlpackage to reflexdive/sim/models/")
+    parser.add_argument(
+        "--install-user", action="store_true", help="Copy exported .mlpackage to ~/.reflexdive/models/"
+    )
+    parser.add_argument(
+        "--install-repo", action="store_true", help="Copy exported .mlpackage to reflexdive/sim/models/"
+    )
     args = parser.parse_args()
 
     device = "mps" if torch.backends.mps.is_available() else "cpu"

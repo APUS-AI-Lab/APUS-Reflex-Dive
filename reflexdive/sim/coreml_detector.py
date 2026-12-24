@@ -262,7 +262,9 @@ class CoreMLRouletteDetector:
                         return
                 cfg = CoreML.MLModelConfiguration.alloc().init()
                 cfg.setComputeUnits_(CoreML.MLComputeUnitsAll)
-                ml_model, err = CoreML.MLModel.modelWithContentsOfURL_configuration_error_(compiled_url, cfg, None)
+                ml_model, err = CoreML.MLModel.modelWithContentsOfURL_configuration_error_(
+                    compiled_url, cfg, None
+                )
                 if err is not None or ml_model is None:
                     self._load_error = f"MLModel load failed: {err}"
                     return
