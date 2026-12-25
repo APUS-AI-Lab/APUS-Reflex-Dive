@@ -361,7 +361,7 @@ def test_ui_control_center_server_and_token_auth() -> None:
         )
         with opener.open(req, timeout=5) as resp:
             st = json.loads(resp.read())
-        assert st["version"] == "0.1.1rc1"
+        assert st["version"] == "0.1.1"
         assert "hardware" in st and "permissions" in st and "config" in st and "providers" in st
         prov_ids = {p["id"] for p in st["providers"]}
         assert {"claude", "codex", "gemini", "mlx", "ollama", "openai"}.issubset(prov_ids)

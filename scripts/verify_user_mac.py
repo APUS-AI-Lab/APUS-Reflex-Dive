@@ -31,7 +31,7 @@ Executes four strict, unfakeable, non-mocked verification gates on a real macOS 
         - Bilingual Keynote Slide Catcher (PNG + Apple Vision OCR Markdown notes)
 
 Usage:
-  .venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1rc1-arm64.dmg
+  .venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1-arm64.dmg
 """
 
 from __future__ import annotations
@@ -677,9 +677,7 @@ def run_l3_l4_real_scenarios(evidence_dir: Path) -> dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Real-Mac L1-L4 Verification Harness for APUS Reflex Dive")
-    parser.add_argument(
-        "--dmg", type=Path, default=REPO_ROOT / "dist" / "APUS-Reflex-Dive-0.1.1rc1-arm64.dmg"
-    )
+    parser.add_argument("--dmg", type=Path, default=REPO_ROOT / "dist" / "APUS-Reflex-Dive-0.1.1-arm64.dmg")
     parser.add_argument("--app", type=Path, default=REPO_ROOT / "dist" / "APUS Reflex Dive.app")
     parser.add_argument("--out-dir", type=Path, default=Path("/tmp/rdive-mac-verification"))
     parser.add_argument("--skip-l1", action="store_true")

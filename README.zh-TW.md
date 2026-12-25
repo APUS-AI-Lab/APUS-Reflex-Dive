@@ -73,7 +73,7 @@ APUS Reflex Dive 是一個本地優先的 macOS 智慧代理。它監控指定�
 
 ### 方式一 —— 安裝 macOS 應用（`.pkg` 或 `.dmg`）
 
-從 [GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases) 下載 `APUS-Reflex-Dive-0.1.1rc1-arm64.pkg`（雙擊安裝器）或 `APUS-Reflex-Dive-0.1.1rc1-arm64.dmg`（拖曳安裝映像）。
+從 [GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases) 下載 `APUS-Reflex-Dive-0.1.1-arm64.pkg`（雙擊安裝器）或 `APUS-Reflex-Dive-0.1.1-arm64.dmg`（拖曳安裝映像）。
 
 從 `Applications` 啟動 **APUS Reflex Dive**。應用內嵌可重定位的 Python 3.13 與核心視覺執行環境，無需終端指令，也無需首次啟動時從 PyPI 下載。點擊選單列圖示選擇模型，並在 **系統設定 → 隱私權與安全性** 中開啟 **螢幕錄製**、**輔助使用** 以及可選的 **麥克風**，然後重新啟動應用。
 
@@ -216,7 +216,7 @@ rdive bridge --port 8787  # 相容 OpenAI Decisions 的本地閘道
 `scripts/verify_user_mac.py` 會針對建置好的應用或 DMG 執行端對端驗證，並回報延遲、焦點保持與安全煞車行為：
 
 ```bash
-.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1rc1-arm64.dmg
+.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1-arm64.dmg
 ```
 
 驗證涵蓋原生感知（視窗列舉、ScreenCaptureKit、AX 樹與 Vision OCR）、決策延遲（P50 / P95 / 平均）、不搶焦點的彈窗清理與補貨監看、唯讀光環，以及針對付款控制項的失敗關閉式安全煞車。每次發布請記錄提交號、macOS 版本、架構、模型設定及 JSON 報告。

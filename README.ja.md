@@ -73,7 +73,7 @@ APUS Reflex Dive はローカルファーストの macOS エージェントで�
 
 ### オプション 1 —— macOS アプリをインストール（`.pkg` または `.dmg`）
 
-[GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases) から `APUS-Reflex-Dive-0.1.1rc1-arm64.pkg`（ダブルクリックインストーラ）または `APUS-Reflex-Dive-0.1.1rc1-arm64.dmg`（Applications にドラッグ）をダウンロードします。
+[GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases) から `APUS-Reflex-Dive-0.1.1-arm64.pkg`（ダブルクリックインストーラ）または `APUS-Reflex-Dive-0.1.1-arm64.dmg`（Applications にドラッグ）をダウンロードします。
 
 `Applications` から **APUS Reflex Dive** を起動します。アプリには再配置可能な Python 3.13 + コアビジョンランタイムが内蔵され、ターミナル設定や初回の PyPI ダウンロードは不要です。メニューバーアイコンからモデルを選び、**システム設定 → プライバシーとセキュリティ** で **画面収録**、**アクセシビリティ**、必要なら **マイク** を許可してアプリを再起動します。
 
@@ -216,7 +216,7 @@ rdive bridge --port 8787  # OpenAI Decisions 互換のローカルゲートウ�
 `scripts/verify_user_mac.py` は構築済みアプリまたは DMG に対してエンドツーエンド検証を実行し、レイテンシ、フォーカス保持、セーフティブレーキ動作を報告します：
 
 ```bash
-.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1rc1-arm64.dmg
+.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1-arm64.dmg
 ```
 
 ネイティブ知覚（ウィンドウ列挙、ScreenCaptureKit、AX ツリー、Vision OCR）、意思決定レイテンシ（P50 / P95 / 平均）、フォーカスを奪わないポップアップ掃除と入荷監視、読み取り専用ハロー、支払いコントロールに対するフェイルクローズ式ブレーキを検証します。リリースごとにコミット、macOS バージョン、アーキテクチャ、モデル設定、JSON レポートを記録してください。

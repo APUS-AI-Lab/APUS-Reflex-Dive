@@ -73,7 +73,7 @@ APUS Reflex Dive는 로컬 우선 macOS 에이전트입니다. 선택한 창을 
 
 ### 옵션 1 —— macOS 앱 설치 (`.pkg` 또는 `.dmg`)
 
-[GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases)에서 `APUS-Reflex-Dive-0.1.1rc1-arm64.pkg`(더블 클릭 설치 프로그램) 또는 `APUS-Reflex-Dive-0.1.1rc1-arm64.dmg`(Applications로 드래그)를 다운로드합니다.
+[GitHub Releases](https://github.com/APUS-AI-Lab/APUS-Reflex-Dive/releases)에서 `APUS-Reflex-Dive-0.1.1-arm64.pkg`(더블 클릭 설치 프로그램) 또는 `APUS-Reflex-Dive-0.1.1-arm64.dmg`(Applications로 드래그)를 다운로드합니다.
 
 `Applications`에서 **APUS Reflex Dive**를 실행합니다. 앱에 재배치 가능한 Python 3.13 + 핵심 비전 런타임이 내장되어 터미널 설정이나 첫 실행 시 PyPI 다운로드가 필요 없습니다. 메뉴 바 아이콘에서 모델을 선택하고 **시스템 설정 → 개인정보 보호 및 보안**에서 **화면 기록**, **손쉬운 사용**, 선택적으로 **마이크**를 허용한 뒤 앱을 재시작합니다.
 
@@ -216,7 +216,7 @@ rdive bridge --port 8787  # OpenAI Decisions 호환 로컬 게이트웨이
 `scripts/verify_user_mac.py`는 빌드된 앱 또는 DMG에 대해 엔드투엔드 검증을 실행하고 지연 시간, 포커스 보존, 안전 브레이크 동작을 보고합니다:
 
 ```bash
-.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1rc1-arm64.dmg
+.venv/bin/python scripts/verify_user_mac.py --dmg dist/APUS-Reflex-Dive-0.1.1-arm64.dmg
 ```
 
 네이티브 지각(창 열거, ScreenCaptureKit, AX 트리, Vision OCR), 결정 지연(P50 / P95 / 평균), 포커스 비탈취 팝업 정리와 재입고 감시, 읽기 전용 후광, 결제 컨트롤에 대한 실패 시 차단 브레이크를 검증합니다. 릴리스마다 커밋, macOS 버전, 아키텍처, 모델 구성, JSON 보고서를 기록하세요.
