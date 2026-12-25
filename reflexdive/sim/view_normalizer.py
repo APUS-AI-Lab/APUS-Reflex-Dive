@@ -5,7 +5,7 @@ crops, and mid-spin camera cuts) from the downstream physics simulator by projec
 into canonical top-down polar coordinates `(theta, r_norm)`.
 
 First-principles two-stage auto-calibration:
-1. Persistent dense temporal motion isolates the 37-pocket spinning `inner_rotor` (rejecting
+1. Persistent dense temporal motion isolates the spinning `inner_rotor` (rejecting
    static backgrounds, static YouTube chrome/HUDs, and single-frame transient motion). A 36-sector
    outer rim contour + least-squares ellipse fit recovers `inner_rotor` to sub-2px accuracy.
 2. Bright moving pixels strictly outside `inner_rotor` isolate the rolling ball arc on the
@@ -259,6 +259,88 @@ def detect_scene_cut(prev_rgb: Any, curr_rgb: Any) -> float:
     return (diff / float(max(1, count))) / 255.0
 
 
+def _recent_pocket_ellipse(rgb: Any, changing: Any, sx: float, sy: float) -> EllipseModel | None:
+    """镜头移动时，只用当前帧定位红黑格。历史帧只负责排除静止区域。"""
+    np = _np
+    red, green, blue = rgb.transpose(2, 0, 1)
+    # 木质围栏偏橙。红格的绿、蓝分量更接近，且附近能看到黑格。
+    pockets = (
+        changing
+        & (red > 99)
+        & (red > 1.45 * green)
+        & (red - np.maximum(green, blue) > 40)
+        & (green - blue < 0.27 * (red - green))
+    )
+    dark = (red < 96) & (green < 96) & (blue < 96) & (red - green < 24)
+    for axis in (0, 1):
+        # 在标定缩略图上扩展六个像素，不让左右两端或上下两端相连。
+        for step in (1, 2, 3):
+            expanded = dark.copy()
+            src, dst = dark.swapaxes(0, axis), expanded.swapaxes(0, axis)
+            dst[step:] |= src[:-step]
+            dst[:-step] |= src[step:]
+            dark = expanded
+    y, x = np.nonzero(pockets & dark)
+
+    # 剔除与轮盘分离的筹码和记分牌。斜视时格子在水平方向的间隔更宽。
+    for vertical, gap in ((True, 7), (False, 18)):
+        coord = y if vertical else x
+        counts = np.bincount(coord)
+        occupied = np.flatnonzero(counts >= 2)
+        if not len(occupied):
+            return None
+        groups = np.split(occupied, np.flatnonzero(np.diff(occupied) > gap) + 1)
+        main = max(groups, key=lambda group: counts[group].sum())
+        keep = (coord >= main[0]) & (coord <= main[-1])
+        x, y = x[keep], y[keep]
+    if len(x) < 50:
+        return None
+
+    keep = np.ones(len(x), dtype=bool)
+    for trim in (5, 3, 2):
+        x0, x1 = np.percentile(x[keep], [trim, 100 - trim])
+        y0, y1 = np.percentile(y[keep], [trim, 100 - trim])
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        rx, ry = (x1 - x0) / 2, (y1 - y0) / 2
+        if rx < 12 or ry < 7:
+            return None
+        u, v = (x - cx) / rx, (y - cy) / ry
+        radius = np.hypot(u, v)
+        keep = radius < 1.20
+        if np.count_nonzero(keep) < 40:
+            return None
+    # 只接受分布在大部分圆周上的红黑格，拒绝局部反光和截断严重的画面。
+    ring = (radius > 0.56) & (radius < 1.22)
+    bins = (np.arctan2(v[ring], u[ring]) * (24 / TWO_PI)).astype(int) % 24
+    if ring.mean() < 0.75 or np.count_nonzero(np.bincount(bins) >= 2) < 18:
+        return None
+
+    # 从各方向红格外沿拟合椭圆，避免用被遮挡的格子重心代替轮心。
+    y, x = np.nonzero(pockets)
+    u, v = (x - cx) / rx, (y - cy) / ry
+    radius = np.hypot(u, v)
+    bins = (np.arctan2(v, u) * (48 / TWO_PI)).astype(int) % 48
+    ring = (radius > 0.60) & (radius < 1.25)
+    edge = np.zeros(48)
+    np.maximum.at(edge, bins[ring], radius[ring])
+    rim = ring & (radius >= edge[bins] - 0.04)
+    u, v = u[rim], v[rim]
+    matrix = np.column_stack((u * u, v * v, u, v))
+    (a, b, c, d), _, rank, _ = np.linalg.lstsq(matrix, np.ones(len(u)), rcond=None)
+    if rank < 4 or min(a, b) <= 0:
+        return None
+    dx, dy = -c / (2 * a), -d / (2 * b)
+    if math.hypot(dx, dy) > 0.20:
+        return None
+    k = 1 + a * dx * dx + b * dy * dy
+    return EllipseModel(
+        cx=float((cx + dx * rx + 0.5) * sx),
+        cy=float((cy + dy * ry + 0.5) * sy),
+        rx=float(rx * math.sqrt(k / a) * sx),
+        ry=float(ry * math.sqrt(k / b) * sy),
+    )
+
+
 class ViewNormalizer:
     """Auto-calibrates arbitrary camera perspectives into canonical DualEllipseGeometry."""
 
@@ -268,7 +350,9 @@ class ViewNormalizer:
         manual_outer_points: list[tuple[float, float]] | None = None,
         manual_inner_points: list[tuple[float, float]] | None = None,
         rotor_radius_ratio: float = 0.72,
+        motion: bool = False,
     ):
+        self.motion = motion
         self.manual_outer_points = manual_outer_points
         self.manual_inner_points = manual_inner_points
         self.rotor_radius_ratio = rotor_radius_ratio
@@ -314,6 +398,17 @@ class ViewNormalizer:
         )
         return DualEllipseGeometry(outer, inner, w, h, 0.35, "centered_fallback")
 
+    def _moving_geometry(self, inner: EllipseModel, w: int, h: int) -> DualEllipseGeometry:
+        # 外圈可能超出画面。保留实际长短轴比例，不能用画面高度压扁外圈。
+        outer = EllipseModel(
+            inner.cx,
+            inner.cy,
+            inner.rx / self.rotor_radius_ratio,
+            inner.ry / self.rotor_radius_ratio,
+            inner.rot_rad,
+        )
+        return DualEllipseGeometry(outer, inner, w, h, 0.85, "moving_pockets")
+
     def _calibrate_numpy(
         self,
         grids: list[tuple[int, int, Any]],
@@ -326,19 +421,37 @@ class ViewNormalizer:
     ) -> DualEllipseGeometry:
         np = _np
         stack = np.stack([g[2] for g in grids], axis=0)  # (N, th, tw, 3)
-        diffs = np.mean(np.abs(stack[1:] - stack[:-1]), axis=3)  # (N-1, th, tw)
-
-        # Stage 1: Persistent dense motion isolates ONLY the 37-pocket spinning INNER ROTOR
-        # (ignores static YouTube chrome/table AND single-frame fleeting outer ball arc!).
-        active_hits = np.sum(diffs > 14.0, axis=0)  # (th, tw)
-        min_hits = max(2, int(round((len(grids) - 1) * 0.16)))
-        rotor_mask = active_hits >= min_hits
-        if int(np.sum(rotor_mask)) < 40:
-            motion_sum = np.sum(diffs, axis=0)
-            mmax = float(np.max(motion_sum))
-            if mmax <= 5.0:
+        if self.motion:
+            # 循环经过红格和黑格的区域能排除静态网页以及轮盘外的手部动作。
+            red, green, blue = stack.transpose(3, 0, 1, 2)
+            vivid = (red - np.maximum(green, blue) > 32) & (red > green * 1.65) & (red > 56)
+            moving = np.ptp(red, axis=0) > 36
+            changing = vivid.any(axis=0) & moving
+            ys, xs = np.nonzero(changing)
+            if len(xs) < 50:
                 return self._calibrate_fallback(w, h)
-            rotor_mask = motion_sum >= mmax * 0.25
+            x0, x1 = np.percentile(xs, [2, 98])
+            y0, y1 = np.percentile(ys, [2, 98])
+            radius = np.hypot((2 * xs - x1 - x0) / max(1, x1 - x0), (2 * ys - y1 - y0) / max(1, y1 - y0))
+            if np.mean((radius > 0.62) & (radius < 1.20)) < 0.86:
+                recent = _recent_pocket_ellipse(stack[-1], moving, sx, sy)
+                if recent is not None:
+                    return self._moving_geometry(recent, w, h)
+                return self._calibrate_fallback(w, h)
+            rotor_mask = changing
+            rotor_mask[ys[radius > 1.12], xs[radius > 1.12]] = False
+        else:
+            # 非运动模式依靠连续帧差定位轮盘。
+            diffs = np.mean(np.abs(stack[1:] - stack[:-1]), axis=3)
+            active_hits = np.sum(diffs > 14.0, axis=0)
+            min_hits = max(2, int(round((len(grids) - 1) * 0.16)))
+            rotor_mask = active_hits >= min_hits
+            if int(np.sum(rotor_mask)) < 40:
+                motion_sum = np.sum(diffs, axis=0)
+                mmax = float(np.max(motion_sum))
+                if mmax <= 5.0:
+                    return self._calibrate_fallback(w, h)
+                rotor_mask = motion_sum >= mmax * 0.25
 
         ys_i, xs_i = np.nonzero(rotor_mask)
         if len(xs_i) < 25:
@@ -376,6 +489,9 @@ class ViewNormalizer:
             rx_f = max(w * 0.1, 0.5 * (float(np.percentile(xs, 98)) - float(np.percentile(xs, 2))))
             ry_f = max(h * 0.1, 0.5 * (float(np.percentile(ys, 98)) - float(np.percentile(ys, 2))))
             inner = EllipseModel(cx=cx_est, cy=cy_est, rx=rx_f, ry=ry_f, rot_rad=0.0)
+
+        if self.motion:
+            return self._moving_geometry(inner, w, h)
 
         # Stage 2: Locate bright moving ball centroids strictly OUTSIDE `inner_rotor`
         # to fit the elevated `outer_track` independently (eliminates height parallax!).
@@ -438,6 +554,104 @@ class ViewNormalizer:
         return DualEllipseGeometry(outer, inner, w, h, 0.82, "auto_rotor_scaled")
 
 
+def _isolated_track_ball(
+    mask: Any,
+    luma: Any,
+    sat: Any,
+    rg: Any,
+    radius: Any,
+    angles: Any,
+    inner: EllipseModel,
+    scale: float,
+) -> Any:
+    """大范围运动时，保留暗色球道上孤立的亮斑，排除连片的镜面反光。"""
+    np = _np
+    # 大面积亮区中只核对外轨附近的白球。暗处的球可能偏黄，强光下偏金色的亮斑通常来自转轴。
+    pale = (sat < 23) | ((luma < 184) & (sat < 58) & (rg < 15))
+    y, x = np.nonzero(mask & (radius >= 0.97) & (radius <= 1.20) & (luma > 90) & pale)
+    isolated = np.zeros_like(mask)
+    if len(x) < 3:
+        return isolated
+
+    def sample(dx: Any, dy: Any) -> Any:
+        cols = np.clip(x + np.rint(dx).astype(int), 0, luma.shape[1] - 1)
+        rows = np.clip(y + np.rint(dy).astype(int), 0, luma.shape[0] - 1)
+        return luma[rows, cols]
+
+    # 沿椭圆切线向两侧采样，确认亮斑两侧都是暗色球道。
+    t = angles[y, x]
+    du, dv = -np.sin(t) * inner.rx * scale, np.cos(t) * inner.ry * scale
+    c, s = math.cos(inner.rot_rad), math.sin(inner.rot_rad)
+    dx, dy = c * du - s * dv, s * du + c * dv
+    sides = np.mean([sample(k * dx, k * dy) for k in (-0.22, -0.15, -0.09, 0.09, 0.15, 0.22)], axis=0)
+
+    # 再检查周围八个位置，排除跨过球道的长条和亮边。
+    size = max(3.0, inner.rx * scale * 0.07)
+    surround = np.stack(
+        [sample(size * math.cos(i * math.pi / 4), size * math.sin(i * math.pi / 4)) for i in range(8)]
+    )
+    bg = surround.mean(axis=0)
+    contrast = luma[y, x] - bg
+    valid = (sides < 50) & (bg < 65) & (contrast > 72) & ((surround > 100).sum(axis=0) <= 2)
+    if np.count_nonzero(valid) < 3:
+        return isolated
+    y, x, scores = y[valid], x[valid], contrast[valid]
+    # 单个亮点不能盖过一组相邻的球像素。
+    peak = int(scores.argmax())
+    near = (x - x[peak]) ** 2 + (y - y[peak]) ** 2 <= size**2
+    if np.count_nonzero(near) >= 3 and scores[near].sum() >= 0.4 * scores.sum():
+        isolated[y[near], x[near]] = True
+    return isolated
+
+
+def _zero_sector(rgb: Any, angles: Any) -> tuple[Any, int]:
+    """按角度区分零号格和反光。双零盘的 0 夹在两黑格之间，00 夹在两红格之间。"""
+    np = _np
+    red, green, blue = rgb.T
+    excess = green - np.maximum(red, blue)
+    valid = (green > 23) & (excess >= 5)
+    empty = np.zeros_like(valid)
+    if np.count_nonzero(valid) < 3:
+        return empty, 0
+
+    # 每格约占四个小区间。循环相加也能找到横跨角度起点的格子。
+    bins = 152
+    index = (angles * (bins / TWO_PI)).astype(int) % bins
+
+    def support(weights: Any) -> Any:
+        hist = np.bincount(index, weights, minlength=bins)
+        return sum(np.roll(hist, offset) for offset in range(-2, 3))
+
+    def near(center: int) -> Any:
+        return valid & (np.abs((index - center + bins // 2) % bins - bins // 2) <= 3)
+
+    weights = np.where(valid, excess**2, 0)
+    mass = support(weights)
+    first = int(mass.argmax())
+    distance = np.abs((np.arange(bins) - first + bins // 2) % bins - bins // 2)
+    second = int(np.argmax(np.where(distance > 8, mass, -1)))
+    share = mass[first] / weights.sum()
+    ratio = mass[second] / mass[first]
+    if distance[second] >= bins // 2 - 8 and ratio >= 0.08 and share * (1 + ratio) >= 0.62:
+        reds = support(np.maximum(0, red - np.maximum(green, blue) - 25))
+
+        def neighbors(i: int) -> float:
+            return float(reds[(i - 4) % bins] + reds[(i + 4) % bins])
+
+        contrast = neighbors(second) - neighbors(first)
+        if abs(contrast) <= 0.32 * reds.max():
+            if ratio < 0.14 and share >= 0.55:
+                return near(first), 37
+            return empty, 0
+        zero = first if contrast > 0 else second
+        if np.count_nonzero(near(zero)) >= 3:
+            return near(zero), 38
+    # 单零盘仅允许一个占明显优势的峰，整圈偏绿或多个相近的峰都不作为基准。
+    if share >= 0.42 and ratio < 0.36 and np.count_nonzero(near(first)) >= 3:
+        return near(first), 37
+    return empty, 0
+
+
 class RouletteFrameTracker:
     """Strictly causal ball + green-zero rotor tracker in normalized polar coordinates.
 
@@ -455,9 +669,11 @@ class RouletteFrameTracker:
         detector: RouletteObjectDetector | None = None,
         use_vision: bool = False,
         conf_threshold: float = 0.16,
+        motion: bool = False,
     ):
         self.geometry = geometry
-        self.work_width = work_width
+        self.motion = motion
+        self.work_width = max(work_width, 384) if motion else work_width
         self.detector = detector
         self.use_vision = bool(use_vision)
         self.conf_threshold = conf_threshold
@@ -471,6 +687,7 @@ class RouletteFrameTracker:
         self._last_ball_t: float | None = None
         self._ball_omega_est: float | None = None
         self._last_rotor_theta: float | None = None
+        self._double_votes = 0
         self._last_rotor_t: float | None = None
         self._rotor_omega_est: float | None = None
         self._coreml_ball_arc_pts: list[tuple[float, float]] = []
@@ -486,6 +703,7 @@ class RouletteFrameTracker:
         self._grid_cache = None
         self._last_ball_theta = None
         self._last_rotor_theta = None
+        self._double_votes = 0
         self._coreml_ball_arc_pts.clear()
         self._coreml_zero_arc_pts.clear()
         self._coreml_outer_refined = False
@@ -1101,9 +1319,15 @@ class RouletteFrameTracker:
         audio: AudioFrameFeatures | None,
     ) -> FrameObservation:
         np = _np
-        luma = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+        red, green, blue = rgb.transpose(2, 0, 1)
+        luma = 0.299 * red + 0.587 * green + 0.114 * blue
 
-        if self._bg_luma is None or self._bg_luma.shape != luma.shape or scene_cut:
+        if (
+            self._bg_luma is None
+            or self._bg_luma.shape != luma.shape
+            or scene_cut
+            or (self.motion and self.geometry.method == "centered_fallback")
+        ):
             self._bg_luma = luma.copy()
             return FrameObservation(
                 t=t,
@@ -1118,7 +1342,8 @@ class RouletteFrameTracker:
 
         px, py, rn_o, th_o, rn_i, th_i = self._ensure_polar_grids(w, h, tw, th)
         diff_pos = luma - self._bg_luma
-        sat = np.max(rgb, axis=2) - np.min(rgb, axis=2)
+        rb_max = np.maximum(red, blue)
+        sat = np.maximum(rb_max, green) - np.minimum(np.minimum(red, blue), green)
 
         # Causal motion prediction prior for ball gating
         pred_ball_theta: float | None = None
@@ -1133,10 +1358,26 @@ class RouletteFrameTracker:
             )
 
         # 1. Ball detection: prioritize outer track annulus outside inner rotor, masking YouTube captions/HUD
-        safe_hud = compute_caption_hud_exclusion_mask(rgb, luma)
-        ball_mask = (rn_o >= 0.60) & (rn_o <= 1.15) & (diff_pos > 22.0) & (luma > 145.0) & (sat < 85.0)
-        if safe_hud is not None:
-            ball_mask = ball_mask & safe_hud
+        if self.motion:
+            # 只在数字环外找相对背景变亮的球，避开旋转的金属格栅和固定反光。
+            track = (rn_i > 1.09) & (rn_o < 1.26)
+            ball_mask = track & (diff_pos > 19) & (luma > 38) & (sat < 110)
+            if np.count_nonzero(ball_mask) > 0.022 * np.count_nonzero(track):
+                ball_mask = _isolated_track_ball(
+                    ball_mask,
+                    luma,
+                    sat,
+                    red - green,
+                    rn_o,
+                    th_o,
+                    self.geometry.inner_rotor,
+                    tw / w,
+                )
+        else:
+            safe_hud = compute_caption_hud_exclusion_mask(rgb, luma)
+            ball_mask = (rn_o >= 0.60) & (rn_o <= 1.15) & (diff_pos > 22.0) & (luma > 145.0) & (sat < 85.0)
+            if safe_hud is not None:
+                ball_mask &= safe_hud
         ball_angle: float | None = None
         ball_r: float | None = None
         ball_conf = 0.0
@@ -1144,14 +1385,19 @@ class RouletteFrameTracker:
 
         if bool(np.any(ball_mask)):
             ann_w = np.where((rn_o[ball_mask] >= 0.82) & (rn_o[ball_mask] <= 1.09), 1.35, 0.72)
-            scores = diff_pos[ball_mask] * (luma[ball_mask] / 255.0) * ann_w * (1.0 - sat[ball_mask] / 180.0)
+            if self.motion:
+                scores = diff_pos[ball_mask] * ann_w
+            else:
+                scores = (
+                    diff_pos[ball_mask] * (luma[ball_mask] / 255.0) * ann_w * (1.0 - sat[ball_mask] / 180.0)
+                )
             b_th = th_o[ball_mask]
             if pred_ball_theta is not None:
                 d_ang = np.abs(((b_th - pred_ball_theta + math.pi) % TWO_PI) - math.pi)
                 scores = scores * np.where(d_ang < 1.25, 1.4 - 0.25 * d_ang, 0.65)
             peak_i = int(np.argmax(scores))
             best_score = float(scores[peak_i])
-            if best_score > 20.0:
+            if best_score > 20.0 and (not self.motion or len(scores) >= 3):
                 bx_arr = px[ball_mask]
                 by_arr = py[ball_mask]
                 pkx, pky = float(bx_arr[peak_i]), float(by_arr[peak_i])
@@ -1177,9 +1423,22 @@ class RouletteFrameTracker:
                 self._last_ball_t = t
 
         # 2. Rotor green `0` pocket detection on the calibrated inner rotor ring
-        g_ch = rgb[:, :, 1]
-        g_excess = g_ch - np.maximum(rgb[:, :, 0], rgb[:, :, 2])
-        green_mask = (rn_i >= 0.56) & (rn_i <= 1.06) & (g_ch > 72.0) & (g_excess > 24.0)
+        g_excess = green - rb_max
+        wheel_pockets = 0
+        if self.motion:
+            ring = (rn_i >= 0.65) & (rn_i <= 1.05)
+            selected, layout = _zero_sector(rgb[ring], th_i[ring])
+            if layout == 38:
+                self._double_votes = min(4, self._double_votes + 1)
+            elif layout == 37 and self._double_votes < 4:
+                self._double_votes = 0
+            # 连续确认双零后，不把单独出现的 00 当成 0。
+            wheel_pockets = 38 if self._double_votes == 4 else 37
+            green_mask = np.zeros_like(ring)
+            if layout == wheel_pockets:
+                green_mask[ring] = selected
+        else:
+            green_mask = (rn_i >= 0.56) & (rn_i <= 1.06) & (green > 72.0) & (g_excess > 24.0)
         rotor_angle: float | None = None
         rotor_conf = 0.0
         rotor_xy: tuple[float, float] | None = None
@@ -1193,9 +1452,11 @@ class RouletteFrameTracker:
                 g_cos = float(np.sum(gw * np.cos(g_th)))
                 g_sin = float(np.sum(gw * np.sin(g_th)))
                 resultant = math.hypot(g_cos, g_sin) / w_sum
-                if resultant > 0.35:
+                if resultant > (0.80 if self.motion else 0.35):
                     rotor_angle = wrap_angle(math.atan2(g_sin, g_cos))
-                    rotor_conf = min(1.0, resultant * min(1.0, float(np.max(ge)) / 60.0))
+                    rotor_conf = min(
+                        1.0, resultant * min(1.0, float(np.max(ge)) / (14.0 if self.motion else 60.0))
+                    )
                     rx_c = float(np.sum(gw * px[green_mask]) / w_sum)
                     ry_c = float(np.sum(gw * py[green_mask]) / w_sum)
                     rotor_xy = (round(rx_c, 1), round(ry_c, 1))
@@ -1229,6 +1490,8 @@ class RouletteFrameTracker:
             audio_cadence_hz=audio.cadence_hz if audio else 0.0,
             scene_cut=scene_cut,
             geom_confidence=self.geometry.confidence,
+            tracker_backend="motion" if self.motion else "classic",
+            wheel_pockets=wheel_pockets,
             ball_xy=best_ball_xy,
             rotor_zero_xy=rotor_xy,
         )

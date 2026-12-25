@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import io
 import time
+from copy import copy
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,7 @@ from PIL import Image, ImageDraw
 from ..client.reflex import ReflexClient, ReflexError, encode_image_data_url
 from .base import FrameObservation, LockSnapshot, PredictionReport, SimulatorSnapshot, WorldSimulator
 from .coreml_detector import RouletteObjectDetector, get_shared_coreml_detector
+from .reflex_rank import gate_decision, question, sector_groups, sector_vote
 from .roulette import EUROPEAN_WHEEL, RouletteParams, RouletteSimulator, pocket_label
 from .video_io import DecodedVideo, analyze_audio_track, read_video
 from .view_normalizer import DualEllipseGeometry, RouletteFrameTracker, ViewNormalizer
@@ -93,15 +96,31 @@ class VideoPredictionPipeline:
         normalizer: ViewNormalizer | None = None,
         reflex_client: ReflexClient | None = None,
         use_reflex: bool = False,
+        rank_with_reflex: bool = False,
         calibration_frames: int = 18,
         tracker_mode: str = "auto",
         detector: RouletteObjectDetector | None = None,
         coreml_model_path: str | Path | None = None,
     ):
         self.simulator: WorldSimulator = simulator if simulator is not None else RouletteSimulator()
-        self.normalizer = normalizer if normalizer is not None else ViewNormalizer()
+        self.normalizer = (
+            normalizer if normalizer is not None else ViewNormalizer(motion=tracker_mode == "motion")
+        )
         self.reflex_client = reflex_client
         self.use_reflex = bool(use_reflex and reflex_client is not None)
+        if type(rank_with_reflex) is not bool or (
+            rank_with_reflex
+            and (
+                use_reflex is not True
+                or not self.use_reflex
+                or not isinstance(self.simulator, RouletteSimulator)
+            )
+        ):
+            raise ValueError("辅助排序需要启用轮盘画面确认。")
+        self.rank_with_reflex = rank_with_reflex
+        if rank_with_reflex and isinstance(reflex_client, ReflexClient):
+            self.reflex_client = copy(reflex_client)
+            self.reflex_client.retry_transport_errors = False
         self.calibration_frames = max(6, calibration_frames)
         self.tracker_mode = tracker_mode.strip().lower()
         self.detector = detector
@@ -134,7 +153,12 @@ class VideoPredictionPipeline:
     ) -> float | None:
         if not self.use_reflex or self.reflex_client is None:
             return None
-        annotated = _annotate_keyframe(frame, geom, snap)
+        overlay = (
+            replace(snap, predicted_path_angles=(), predicted_drop_angle_rad=None)
+            if self.rank_with_reflex
+            else snap
+        )
+        annotated = _annotate_keyframe(frame, geom, overlay)
         state = {
             "task": "Verify whether this roulette wheel camera view is clean and ready to lock a countdown prediction.",
             "timestamp_s": round(snap.t, 2),
@@ -163,6 +187,22 @@ class VideoPredictionPipeline:
                 "instructions": "Is the roulette wheel clearly visible without transition flash or hand occlusion so a countdown prediction can be locked now?",
             },
         }
+        if self.rank_with_reflex:
+            assert isinstance(self.simulator, RouletteSimulator)
+            groups = sector_groups(self.simulator.wheel)
+            state["motion"] = self.simulator.recent_motion(snap.t)
+            state.pop("audio_rms", None)
+            questions["sector"] = question(groups)
+            ring = geom.outer_track
+            r = 1.04 * max(ring.rx, ring.ry)
+            annotated = annotated.crop(
+                (
+                    max(0, int(ring.cx - r)),
+                    max(0, int(ring.cy - r)),
+                    min(frame.width, int(ring.cx + r + 1)),
+                    min(frame.height, int(ring.cy + r + 1)),
+                )
+            )
         try:
             resp = self.reflex_client.ask(
                 state=state,
@@ -171,7 +211,7 @@ class VideoPredictionPipeline:
             )
             phase_choice, phase_conf, _ = resp.choice("phase")
             lock_p = resp.prob("lock_ready")
-            if phase_choice == "occluded":
+            if phase_choice != "spinning_on_track":
                 lock_p = min(lock_p, 0.25)
             reflex_log.append(
                 {
@@ -184,13 +224,20 @@ class VideoPredictionPipeline:
                     "model": resp.model,
                 }
             )
+            if self.rank_with_reflex:
+                vote = (
+                    sector_vote(resp, groups)
+                    if phase_choice == "spinning_on_track" and lock_p >= 0.45
+                    else {}
+                )
+                reflex_log[-1]["decision"] = vote
             return lock_p
         except (ReflexError, Exception) as exc:
             reflex_log.append(
                 {
                     "checkpoint": "pre_lock_gate",
                     "t": round(snap.t, 3),
-                    "error": str(exc)[:140],
+                    "error": type(exc).__name__,
                 }
             )
             return None
@@ -203,7 +250,8 @@ class VideoPredictionPipeline:
         if not self.use_reflex or self.reflex_client is None:
             return None
         criteria: dict[str, str] = {"UNKNOWN": "Ball pocket number cannot be read clearly"}
-        for num in EUROPEAN_WHEEL:
+        wheel = self.simulator.wheel if isinstance(self.simulator, RouletteSimulator) else EUROPEAN_WHEEL
+        for num in wheel:
             criteria[str(num)] = f"Ball is resting inside pocket {pocket_label(num)}"
         questions = {
             "settled_pocket": {
@@ -214,7 +262,7 @@ class VideoPredictionPipeline:
         }
         try:
             resp = self.reflex_client.ask(
-                state={"task": "Read final settled European roulette pocket number from the end frame."},
+                state={"task": "Read final settled roulette pocket number from the end frame."},
                 questions=questions,
                 images=[encode_image_data_url(frame, max_edge=1024, jpeg_quality=82)],
             )
@@ -232,7 +280,7 @@ class VideoPredictionPipeline:
                 return chosen
             return None
         except (ReflexError, Exception) as exc:
-            reflex_log.append({"checkpoint": "settled_outcome_read", "error": str(exc)[:140]})
+            reflex_log.append({"checkpoint": "settled_outcome_read", "error": type(exc).__name__})
             return None
 
     def run_decoded(
@@ -263,7 +311,9 @@ class VideoPredictionPipeline:
         init_n = min(len(frames), self.calibration_frames)
         geom = self.normalizer.calibrate_from_window([img for _, img in frames[:init_n]])
         active_detector, use_vision = self._resolve_tracker_options()
-        tracker = RouletteFrameTracker(geom, detector=active_detector, use_vision=use_vision)
+        tracker = RouletteFrameTracker(
+            geom, detector=active_detector, use_vision=use_vision, motion=self.tracker_mode == "motion"
+        )
 
         timeline: list[SimulatorSnapshot] = []
         scene_cuts: list[float] = []
@@ -284,8 +334,12 @@ class VideoPredictionPipeline:
                 not recal_active
                 and self.simulator.locked_snapshot() is None
                 and isinstance(self.simulator, RouletteSimulator)
-                and idx >= last_auto_recal_idx + 45
-                and len(self.simulator._ball_pts) < 4
+                and idx >= last_auto_recal_idx + (18 if self.tracker_mode == "motion" else 45)
+                and (
+                    last_geom.method == "centered_fallback"
+                    if self.tracker_mode == "motion"
+                    else len(self.simulator._ball_pts) < 4
+                )
                 and idx >= 18
             ):
                 new_geom = self.normalizer.calibrate_from_window([f[1] for f in frames[idx - 18 : idx]])
@@ -317,29 +371,21 @@ class VideoPredictionPipeline:
                         r_obs = tracker.observe_frame(r_t, r_idx, r_img, audio=r_af)
                         # Suppress repeated cut flag on replay
                         if r_obs.scene_cut:
-                            r_obs = FrameObservation(
-                                t=r_obs.t,
-                                frame_index=r_obs.frame_index,
-                                ball_angle=r_obs.ball_angle,
-                                ball_radius_norm=r_obs.ball_radius_norm,
-                                ball_confidence=r_obs.ball_confidence,
-                                rotor_angle=r_obs.rotor_angle,
-                                rotor_confidence=r_obs.rotor_confidence,
-                                audio_rms=r_obs.audio_rms,
-                                audio_hf_ratio=r_obs.audio_hf_ratio,
-                                audio_impulse=r_obs.audio_impulse,
-                                audio_cadence_hz=r_obs.audio_cadence_hz,
-                                scene_cut=False,
-                                geom_confidence=r_obs.geom_confidence,
-                                ball_xy=r_obs.ball_xy,
-                                rotor_zero_xy=r_obs.rotor_zero_xy,
-                            )
-                        last_snap = self.simulator.step(r_obs)
+                            r_obs = replace(r_obs, scene_cut=False)
+                        last_snap = (
+                            self.simulator.step(r_obs, reflex_lock_prob=0.0)
+                            if self.use_reflex
+                            else self.simulator.step(r_obs)
+                        )
                     recal_buffer = []
                     if last_snap is not None:
                         timeline.append(last_snap)
                         continue
-                timeline.append(self.simulator.step(empty_obs))
+                timeline.append(
+                    self.simulator.step(empty_obs, reflex_lock_prob=0.0)
+                    if self.use_reflex
+                    else self.simulator.step(empty_obs)
+                )
                 continue
 
             obs = tracker.observe_frame(t, idx, img, audio=afeat)
@@ -348,7 +394,11 @@ class VideoPredictionPipeline:
                 scene_cuts.append(t)
                 recal_active = True
                 recal_buffer = [(idx, t, img, afeat)]
-                timeline.append(self.simulator.step(obs))
+                timeline.append(
+                    self.simulator.step(obs, reflex_lock_prob=0.0)
+                    if self.use_reflex
+                    else self.simulator.step(obs)
+                )
                 continue
 
             # When Reflex gating is enabled, hold lock until Reflex confirms clean view!
@@ -361,64 +411,11 @@ class VideoPredictionPipeline:
                     and not recal_active
                     and self.simulator.is_physically_ready_for_lock(t, scene_cut=obs.scene_cut)
                     and (t - last_reflex_gate_t) >= 0.45
+                    and (not self.rank_with_reflex or (not reflex_calls and idx >= init_n - 1))
                 ):
                     cached_reflex_prob = self._query_reflex_lock_gate(img, last_geom, tentative, reflex_calls)
                     last_reflex_gate_t = t
-                    if cached_reflex_prob is not None and cached_reflex_prob >= 0.45:
-                        # Re-evaluate lock commit on this exact causal observation without duplicating points
-                        probs_l, v_l, t_rem_l, _ = self.simulator._predict_distribution(t)
-                        top5_l, s3_l, s3p_l, s5_l, s5p_l = self.simulator._rank_outcomes_and_sectors(probs_l)
-                        if t_rem_l is not None:
-                            self.simulator._locked = LockSnapshot(
-                                t_lock=t,
-                                frame_index=idx,
-                                lead_seconds=t_rem_l,
-                                primary_outcome=top5_l[0],
-                                top5=top5_l,
-                                sector_top3=s3_l,
-                                sector_top3_prob=s3p_l,
-                                sector_top5=s5_l,
-                                sector_top5_prob=s5p_l,
-                                ball_rev_s=v_l / (2.0 * 3.141592653589793),
-                                rotor_rev_s=abs(self.simulator._fitted_omega_r) / (2.0 * 3.141592653589793),
-                                fit_rmse_rad=self.simulator._fitted_ball_rmse,
-                                reflex_lock_prob=cached_reflex_prob,
-                                params_snapshot=self.simulator.current_params(),
-                            )
-                            tentative = SimulatorSnapshot(
-                                t=tentative.t,
-                                frame_index=tentative.frame_index,
-                                phase="locked",
-                                progress_pct=100.0,
-                                ball_rev_s=tentative.ball_rev_s,
-                                rotor_rev_s=tentative.rotor_rev_s,
-                                fit_rmse_rad=tentative.fit_rmse_rad,
-                                estimated_drop_in_s=t_rem_l,
-                                lock_ready=True,
-                                locked=True,
-                                top5=top5_l,
-                                sector_top3=s3_l,
-                                sector_top3_prob=s3p_l,
-                                sector_top5=s5_l,
-                                sector_top5_prob=s5p_l,
-                                params=self.simulator.current_params(),
-                                ball_xy=tentative.ball_xy,
-                                rotor_zero_xy=tentative.rotor_zero_xy,
-                                audio_rms=tentative.audio_rms,
-                                audio_impulse=tentative.audio_impulse,
-                                scene_cut=tentative.scene_cut,
-                                note=f"已提前 {t_rem_l:.1f}s 锁定 -> 主选 {top5_l[0].label}",
-                                ball_angle_rad=tentative.ball_angle_rad,
-                                ball_radius_norm=tentative.ball_radius_norm,
-                                rotor_angle_rad=tentative.rotor_angle_rad,
-                                predicted_drop_angle_rad=tentative.predicted_drop_angle_rad,
-                                predicted_landing_angle_rad=tentative.predicted_landing_angle_rad,
-                                predicted_path_angles=tentative.predicted_path_angles,
-                                pre_lock_alert=False,
-                                converged=True,
-                                lock_block_reason="",
-                                tracker_backend=tentative.tracker_backend,
-                            )
+                    tentative = gate_decision(self.simulator, tentative, cached_reflex_prob, reflex_calls[-1])
                 snap = tentative
             else:
                 snap = self.simulator.step(obs)
@@ -430,7 +427,7 @@ class VideoPredictionPipeline:
         actual_outcome: str | None = (
             str(actual_outcome_hint).strip() if actual_outcome_hint is not None else None
         )
-        if actual_outcome is None and self.use_reflex:
+        if actual_outcome is None and self.use_reflex and not self.rank_with_reflex:
             actual_outcome = self._query_reflex_settled_outcome(frames[-1][1], reflex_calls)
 
         hit_top1: bool | None = None

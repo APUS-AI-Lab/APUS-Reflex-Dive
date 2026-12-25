@@ -184,3 +184,81 @@ def test_fallback_discards_transient_geometry(session, monkeypatch):
     monkeypatch.setattr(mod.capture, "capture_window", lambda window, max_edge: next(frames))
     result = session.read()
     assert result.generation == 2 and result.frame is good and result.gap
+
+
+def _no_callback():
+    mod.capture._wait_completion(lambda callback: None, timeout=0)
+
+
+def test_latest_frame_timeout_recovers_once_with_fresh_pixels_and_audio(session, monkeypatch):
+    before = session._generation
+    session._audio_chunks.append((time.monotonic(), b"old"))
+    fresh = CapturedFrame(Image.new("RGB", (64, 40), "blue"), session.window.bounds, session.window)
+    calls = []
+
+    def screenshot(window, max_edge):
+        calls.append(window.window_id)
+        if len(calls) == 1:
+            _no_callback()
+        return fresh
+
+    monkeypatch.setattr(mod.capture, "capture_window", screenshot)
+    result = session.read()
+    assert calls == [35, 35]
+    assert not session._closed and result.gap and result.fallback
+    assert result.generation > before and result.frame is fresh and not session._audio_chunks
+    session._publish(fresh.image, time.monotonic(), before)
+    assert not session._frames
+    session._publish(fresh.image, time.monotonic(), result.generation)
+    assert session.read(result.seq, ordered=True).seq == result.seq + 1
+
+
+@pytest.mark.parametrize("ordered,expected", [(True, 1), (False, 2)])
+def test_timeout_budget_and_history(session, monkeypatch, ordered, expected):
+    capture_one = MagicMock(side_effect=lambda *a, **kw: _no_callback())
+    monkeypatch.setattr(mod.capture, "capture_window", capture_one)
+    with pytest.raises(mod.CaptureError, match="timed out"):
+        session.read(ordered=ordered)
+    assert session._closed and capture_one.call_count == expected
+
+
+@pytest.mark.parametrize("condition", ["permission", "title", "owner", "stop", "unknown"])
+def test_timeout_never_follows_another_window(session, monkeypatch, condition):
+    previous = session.window
+
+    def screenshot(window, max_edge):
+        if condition == "permission":
+            raise mod.ScreenRecordingPermissionError("denied")
+        if condition == "unknown":
+            raise mod.CaptureError("unexpected")
+        if condition == "stop":
+            session.close()
+        if condition == "title":
+            monkeypatch.setattr(mod, "_live", lambda w: (replace(w, title="Another"), 1))
+        if condition == "owner":
+            monkeypatch.setattr(mod, "_live", lambda w: (replace(w, pid=867), 1))
+        _no_callback()
+
+    sample = MagicMock(side_effect=screenshot)
+    monkeypatch.setattr(mod.capture, "capture_window", sample)
+    with pytest.raises(mod.CaptureError):
+        session.read()
+    assert session._closed and sample.call_count == 1 and session.window == previous
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        mod.ScreenRecordingPermissionError("denied"),
+        mod.CaptureError("TCC -3801"),
+    ],
+)
+def test_permission_refusal_does_not_trigger_screenshot(session, monkeypatch, error):
+    sample = MagicMock()
+    monkeypatch.setattr(mod.capture, "capture_window", sample)
+    monkeypatch.setattr(session, "_open", MagicMock(side_effect=error))
+    session._scale = None
+    with pytest.raises(mod.ScreenRecordingPermissionError):
+        session.start()
+    assert session._closed
+    sample.assert_not_called()

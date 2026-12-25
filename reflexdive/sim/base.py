@@ -28,6 +28,8 @@ class FrameObservation:
     rotor_zero_xy: tuple[float, float] | None = None
     tracker_backend: str = "classic"
 
+    wheel_pockets: int = 0
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 

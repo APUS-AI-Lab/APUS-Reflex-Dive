@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import wave
+from bisect import bisect_right
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -355,7 +356,7 @@ def analyze_audio_track(
     if not frame_times:
         return []
     usable = (len(audio_pcm) // 2) * 2
-    if usable < 64 or sample_rate <= 0:
+    if usable < 4 or sample_rate <= 0:
         return [AudioFrameFeatures() for _ in frame_times]
 
     samples = array.array("h")
@@ -366,7 +367,10 @@ def analyze_audio_track(
 
     # Precompute 20 ms causal envelope bins (50 Hz envelope) for fast, zero-dependency DSP.
     hop = max(1, int(sample_rate * 0.02))
-    n_bins = max(1, n_samples // hop)
+    n_bins = n_samples // hop
+    if not n_bins:
+        return [AudioFrameFeatures() for _ in frame_times]
+    bin_ends = [(i + 1) * hop / sample_rate for i in range(n_bins)]
     bin_rms: list[float] = []
     bin_hf: list[float] = []
     inv_scale = 1.0 / 32768.0
@@ -394,13 +398,15 @@ def analyze_audio_track(
         bin_hf.append(min(2.0, hf))
 
     # Normalize RMS causally using running max so far (never future global max!).
-    out: list[AudioFrameFeatures] = []
+    out = [AudioFrameFeatures() for _ in frame_times]
     running_peak = 1e-4
     env_rate = sample_rate / float(hop)
 
-    for t in frame_times:
-        # Strictly causal: only include complete 20 ms bins whose end timestamp <= t
-        end_bin = max(0, min(n_bins - 1, int(math.floor(t * env_rate)) - 1))
+    # 按时间顺序更新峰值，避免乱序查询把后续帧的音量带入早期帧。
+    for index in sorted(range(len(frame_times)), key=frame_times.__getitem__):
+        end_bin = bisect_right(bin_ends, frame_times[index]) - 1
+        if end_bin < 0:
+            continue
         w_start = max(0, end_bin - 3)  # ~80 ms causal trailing window
         local_rms = sum(bin_rms[w_start : end_bin + 1]) / float(end_bin - w_start + 1)
         local_hf = sum(bin_hf[w_start : end_bin + 1]) / float(end_bin - w_start + 1)
@@ -439,12 +445,10 @@ def analyze_audio_track(
                 if best_lag > 0:
                     cadence_hz = env_rate / float(best_lag)
 
-        out.append(
-            AudioFrameFeatures(
-                rms=min(1.0, local_rms / (running_peak + 1e-6)),
-                hf_ratio=local_hf,
-                impulse=impulse,
-                cadence_hz=cadence_hz,
-            )
+        out[index] = AudioFrameFeatures(
+            rms=min(1.0, local_rms / (running_peak + 1e-6)),
+            hf_ratio=local_hf,
+            impulse=impulse,
+            cadence_hz=cadence_hz,
         )
     return out

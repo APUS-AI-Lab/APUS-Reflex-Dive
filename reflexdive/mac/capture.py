@@ -20,6 +20,10 @@ class CaptureError(RuntimeError):
     """Raised when macOS screen/window capture fails (e.g. missing Screen Recording permission)."""
 
 
+class CaptureTimeoutError(CaptureError):
+    """系统未在限定时间内返回采集结果。"""
+
+
 class ScreenRecordingPermissionError(CaptureError):
     """Raised when macOS TCC denies Screen Recording permission for the active process."""
 
@@ -59,7 +63,7 @@ def _wait_completion(fn: Any, timeout: float = 5.0) -> tuple[Any, ...]:
 
     fn(handler)
     if not done.wait(timeout):
-        raise CaptureError("ScreenCaptureKit capture timed out")
+        raise CaptureTimeoutError("ScreenCaptureKit capture timed out")
     return box["args"]
 
 

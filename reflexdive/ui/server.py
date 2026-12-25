@@ -21,7 +21,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__
@@ -1016,22 +1016,39 @@ class UIRuntime:
         threading.Thread(target=_worker, daemon=True).start()
         return {"ok": True, "status": "installing"}
 
-    def save_sim_upload(self, filename: str, data: bytes) -> dict[str, Any]:
+    def save_sim_upload(
+        self, filename: str, data: bytes | BinaryIO, *, length: int | None = None
+    ) -> dict[str, Any]:
         import tempfile
         from uuid import uuid4
 
         ext = Path(filename).suffix.lower()
-        if ext not in (".mp4", ".mov", ".m4v", ".webm"):
-            raise ValueError("Unsupported video format (expected .mp4, .mov, .m4v, or .webm)")
+        if ext not in (".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv"):
+            raise ValueError("请选择 MP4、MOV、M4V、WebM、AVI 或 MKV 视频。")
         with self._lock:
             if not hasattr(self, "_sim_dir"):
                 self._sim_dir = tempfile.TemporaryDirectory(prefix="rdive-sim-uploads-")
                 self._sim_uploads: dict[str, Path] = {}
             uid = uuid4().hex[:12]
             dst = Path(self._sim_dir.name) / f"{uid}{ext}"
-            dst.write_bytes(data)
+        try:
+            if isinstance(data, bytes):
+                length = dst.write_bytes(data)
+            else:
+                remaining = length or 0
+                with dst.open("xb") as output:
+                    while remaining:
+                        block = data.read(min(remaining, 1024 * 1024))
+                        if not block:
+                            raise ValueError("视频传输中断，请重新选择文件。")
+                        output.write(block)
+                        remaining -= len(block)
+        except Exception:
+            dst.unlink(missing_ok=True)
+            raise
+        with self._lock:
             self._sim_uploads[uid] = dst
-        return {"ok": True, "upload_id": uid, "filename": Path(filename).name, "bytes": len(data)}
+        return {"ok": True, "upload_id": uid, "filename": Path(filename).name, "bytes": length}
 
     def get_sim_upload(self, upload_id: str) -> Path | None:
         with self._lock:
@@ -1060,18 +1077,21 @@ class UIRuntime:
         raw_pts = payload.get("manual_outer_points")
         if isinstance(raw_pts, list) and len(raw_pts) >= 4:
             manual_pts = [(float(p[0]), float(p[1])) for p in raw_pts[:8]]
-        normalizer = ViewNormalizer(manual_outer_points=manual_pts)
 
-        use_reflex = bool(payload.get("use_reflex", False))
+        use_reflex = payload.get("use_reflex", False)
+        ranking = payload.get("rank_with_reflex", False)
+        if type(use_reflex) is not bool or type(ranking) is not bool or (ranking and not use_reflex):
+            raise ValueError("请明确选择是否启用画面确认及辅助排序。")
         tracker_mode = str(payload.get("tracker_mode") or "auto").strip().lower()
-        if tracker_mode not in ("auto", "vision", "coreml", "classic"):
+        if tracker_mode not in ("auto", "vision", "coreml", "classic", "motion"):
             tracker_mode = "auto"
         client = make_client(load_config()) if use_reflex else None
         pipe = VideoPredictionPipeline(
             simulator=RouletteSimulator(params),
-            normalizer=normalizer,
+            normalizer=ViewNormalizer(manual_outer_points=manual_pts, motion=tracker_mode == "motion"),
             reflex_client=client,
             use_reflex=use_reflex,
+            rank_with_reflex=ranking,
             tracker_mode=tracker_mode,
         )
 
@@ -1083,6 +1103,22 @@ class UIRuntime:
             vpath = self.get_sim_upload(upload_id)
             if vpath is None or not vpath.is_file():
                 raise ValueError("Uploaded video expired or not found")
+            if payload.get("full_view"):
+                from ..sim.clip import prepare_clip
+
+                media_id = secrets.token_hex(12)
+                media = vpath.with_name(media_id + ".mp4")
+                decoded, cut = prepare_clip(
+                    vpath,
+                    media,
+                    float(payload.get("start_s", 0)),
+                    float(payload.get("duration_s", 30)),
+                    crop_box,
+                )
+                report, _ = pipe.run_decoded(decoded, source_label="本地视频")
+                with self._lock:
+                    self._sim_uploads[media_id] = media
+                return {"ok": True, "report": report.to_dict(), "media_id": media_id, "trimmed": cut}
             report, previews = pipe.run_file(
                 vpath,
                 crop_box=crop_box,
@@ -1111,26 +1147,68 @@ class UIRuntime:
         spins = max(2, min(20, int(payload.get("spins_per_angle", 6))))
         return run_multi_angle_benchmark(spins_per_angle=spins)
 
-    def start_sim_live(self, payload: dict[str, Any]) -> dict[str, Any]:
-        from ..sim.live_watch import LiveWindowPredictor
-        from ..sim.roulette import RouletteParams
-        from ..sim.view_normalizer import ViewNormalizer
-
+    def _sim_window(self, payload: dict[str, Any]):
         win_raw = str(payload.get("window") or "").strip()
         if not win_raw:
-            raise ValueError("Select a browser/YouTube window to monitor live")
+            raise ValueError("请先选择一个可见的播放窗口。")
         windows = list_windows(include_untitled=False)
         target = None
         if win_raw.isdecimal():
             wid = int(win_raw)
             target = next((w for w in windows if w.window_id == wid), None)
-        if target is None:
+        else:
             q = win_raw.lower()
             target = next(
                 (w for w in windows if q in w.display_label.lower() or q in w.app_name.lower()), None
             )
-        if target is None:
-            raise ValueError(f"Window not found: {win_raw!r}")
+        if target is None or not target.on_screen or target.layer:
+            raise ValueError("窗口已关闭或不可见，请重新拖入。")
+        if payload.get("source") == "drag" and (
+            not win_raw.isdecimal() or target.pid <= 0 or target.pid != payload.get("pid")
+        ):
+            raise ValueError("窗口已变更，请重新拖入目标窗口。")
+        cfg = load_config()
+        policy = evaluate_app_policy(
+            target, cfg.privacy_policies, include_defaults=cfg.include_default_privacy_guards
+        )
+        if not policy.capture_allowed or target.bundle_id == "ai.apus.reflexdive":
+            raise ValueError("项目的隐私设置不允许采集这个窗口。")
+        if payload.get("use_reflex") and not policy.remote_allowed:
+            raise ValueError("该窗口仅允许本地分析，请关闭远程辅助判断。")
+
+        return target
+
+    def start_sim_live(self, payload: dict[str, Any]) -> dict[str, Any]:
+        from ..sim.browser_feed import BrowserFrameFeed
+        from ..sim.live_watch import LiveWindowPredictor
+        from ..sim.roulette import RouletteParams
+        from ..sim.view_normalizer import ViewNormalizer
+        from ..types import Rect, WindowInfo
+
+        source = payload.get("source")
+        requested = payload.get("use_reflex", False)
+        if not isinstance(requested, bool):
+            raise ValueError("请明确选择是否启用画面确认。")
+        use_reflex = requested and source != "share"
+        ranking = payload.get("rank_with_reflex", False)
+        if type(ranking) is not bool or (ranking and not use_reflex):
+            raise ValueError("辅助排序需要明确启用单窗画面确认。")
+        if source in ("drag", "share"):
+            capture_audio = source == "drag" and payload.get("capture_audio") is True
+        else:
+            capture_audio = bool(payload.get("capture_audio", True))
+        plugin_id = str(payload.get("plugin_id") or "roulette")
+        if use_reflex and plugin_id != "roulette":
+            raise ValueError("实时画面确认仅支持轮盘预测。")
+        feed = None
+        if source == "share":
+            feed = BrowserFrameFeed()
+            target = WindowInfo(0, 0, "浏览器", "", "用户共享画面", Rect(0, 0, 0, 0))
+        else:
+            target = self._sim_window(payload)
+            # 上传的 JPEG 无法证明来自哪个窗口，也不含音频。选择辅助或声音时直接采集绑定窗口。
+            if source == "drag" and not (use_reflex or capture_audio):
+                feed = BrowserFrameFeed(idle_timeout=None)
 
         raw_params = payload.get("params") or {}
         params = RouletteParams(
@@ -1144,30 +1222,44 @@ class UIRuntime:
         )
         crop_mode = str(payload.get("crop") or "full")
         crop_box = (0.0, 0.0, 0.52, 1.0) if crop_mode == "left_half" else None
-        use_reflex = bool(payload.get("use_reflex", False))
         tracker_mode = str(payload.get("tracker_mode") or "auto").strip().lower()
-        if tracker_mode not in ("auto", "vision", "coreml", "classic"):
+        if tracker_mode not in ("auto", "vision", "coreml", "classic", "motion"):
             tracker_mode = "auto"
         client = make_client(load_config()) if use_reflex else None
 
         self.stop_sim_live()
         live = LiveWindowPredictor(
             target,
-            plugin_id=str(payload.get("plugin_id") or "roulette"),
+            plugin_id=plugin_id,
             params=params,
-            normalizer=ViewNormalizer(),
+            normalizer=ViewNormalizer(motion=tracker_mode == "motion"),
             reflex_client=client,
             use_reflex=use_reflex,
+            rank_with_reflex=ranking,
             fps=int(payload.get("fps", 24)),
-            capture_audio=bool(payload.get("capture_audio", True)),
+            capture_audio=capture_audio,
+            desktop_drag=source == "drag",
             crop_box=crop_box,
-            notify_on_lock=bool(payload.get("notify_on_lock", True)),
+            notify_on_lock=source not in ("share", "drag") and bool(payload.get("notify_on_lock", True)),
+            full_view=source in ("share", "drag") or bool(payload.get("full_view", False)),
+            frame_source=feed,
             tracker_mode=tracker_mode,
         )
         with self._lock:
             self._sim_live = live
         live.start()
-        return {"ok": True, "live": live.snapshot()}
+        return {"ok": True, "live": live.snapshot(), "session": feed.session if feed else None}
+
+    def submit_sim_frame(self, payload: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            live = getattr(self, "_sim_live", None)
+        if live is None or live.browser_feed is None:
+            raise ValueError("没有正在接收画面的共享会话。")
+        t = payload.get("t")
+        if not isinstance(t, (int, float)):
+            raise ValueError("共享画面缺少时间。")
+        live.browser_feed.submit(payload.get("session"), t, payload.get("jpeg"))
+        return {"ok": True}
 
     def stop_sim_live(self) -> dict[str, Any]:
         with self._lock:
@@ -1192,10 +1284,16 @@ def create_ui_server(
     port: int = 8765,
     auth_token: str | None = None,
     quiet: bool = True,
+    isolate_live: bool = False,
 ) -> tuple[ThreadingHTTPServer, UIRuntime]:
     if host not in ("127.0.0.1", "localhost"):
         raise ValueError("The UI must use a loopback address")
-    runtime = UIRuntime(auth_token=auth_token)
+    if isolate_live:
+        from .live_process import DesktopRuntime
+
+        runtime = DesktopRuntime(auth_token=auth_token)
+    else:
+        runtime = UIRuntime(auth_token=auth_token)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -1364,12 +1462,11 @@ def create_ui_server(
             try:
                 if parts.path == "/api/sim/upload":
                     length = int(self.headers.get("Content-Length", "0"))
-                    if length <= 0 or length > 64 * 1024 * 1024:
+                    if length <= 0 or length > 4 * 1024**3:
                         self.close_connection = True
-                        raise ValueError("Video upload must be between 1 byte and 64 MiB")
+                        raise ValueError("视频为空或超过 4 GiB，请先截取一局。")
                     filename = (qs.get("filename") or ["upload.mp4"])[0]
-                    raw_video = self.rfile.read(length)
-                    self._send_json(200, runtime.save_sim_upload(filename, raw_video))
+                    self._send_json(200, runtime.save_sim_upload(filename, self.rfile, length=length))
                     return
                 body = self._read_json()
                 if parts.path == "/api/tasks":
@@ -1396,6 +1493,8 @@ def create_ui_server(
                     self._send_json(200, runtime.run_sim_benchmark(body))
                 elif parts.path == "/api/sim/live/start":
                     self._send_json(200, runtime.start_sim_live(body))
+                elif parts.path == "/api/sim/live/frame":
+                    self._send_json(200, runtime.submit_sim_frame(body))
                 elif parts.path == "/api/sim/live/stop":
                     self._send_json(200, runtime.stop_sim_live())
                 else:
