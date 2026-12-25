@@ -1004,6 +1004,10 @@ class RouletteSimulator(WorldSimulator):
             self.wheel = AMERICAN_WHEEL
             self._rotor_pts.clear()
             self._last_mc_frame = -100
+        elif obs.wheel_pockets == 37 and self.wheel != EUROPEAN_WHEEL:
+            self.wheel = EUROPEAN_WHEEL
+            self._rotor_pts.clear()
+            self._last_mc_frame = -100
 
         if obs.audio_cadence_hz > 0.35:
             self._audio_cadence_hist.append((obs.t, obs.audio_cadence_hz))
@@ -1080,11 +1084,14 @@ class RouletteSimulator(WorldSimulator):
                 and len(self._ball_pts) >= 6
             ):
                 horizon = min(t_to_drop, 4.5)
-                steps = 14
-                for k in range(steps + 1):
-                    dt_k = horizon * (k / float(steps))
-                    tr_k, _ = ball_travel_and_speed(v_cur, self._fitted_c0, self._fitted_c1, dt_k)
-                    path.append(wrap_angle(b_ang + self._ball_sign * tr_k))
+                horizon_tr, _ = ball_travel_and_speed(v_cur, self._fitted_c0, self._fitted_c1, horizon)
+                arc_span = min(horizon_tr, 1.5 * TWO_PI)
+                if arc_span > 1e-6:
+                    # Keep adjacent samples <= 0.25 rad (~14.3 deg) so high-speed arcs never cut across wheel center.
+                    steps = max(14, int(math.ceil(arc_span / 0.25)))
+                    for k in range(steps + 1):
+                        tr_k = arc_span * (k / float(steps))
+                        path.append(wrap_angle(b_ang + self._ball_sign * tr_k))
                 full_tr, _ = ball_travel_and_speed(v_cur, self._fitted_c0, self._fitted_c1, t_to_drop)
                 drop_ang = wrap_angle(b_ang + self._ball_sign * full_tr)
             return b_ang, r_ang, drop_ang, tuple(path)

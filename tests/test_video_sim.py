@@ -484,3 +484,137 @@ def test_file_off_track_rejection_and_no_lookup_before_scoring():
     rep, _ = pipe.run_decoded(decoded, actual_outcome_hint="1")
     assert fake.ask.called
     assert rep.locked_prediction is None
+
+
+def test_zero_sector_and_wheel_pocket_voting_rejects_glare_and_recovers_with_hysteresis():
+    import numpy as np
+
+    from reflexdive.sim.base import FrameObservation
+    from reflexdive.sim.roulette import AMERICAN_WHEEL
+    from reflexdive.sim.view_normalizer import DualEllipseGeometry, RouletteFrameTracker, _zero_sector
+
+    # 1. Off-axis (~165 deg) or faint metallic green glare on a European wheel must NOT vote 38.
+    angle = np.repeat((np.arange(152) + 0.5) * np.pi / 76, 8)
+    rgb = np.zeros((len(angle), 3), dtype=float)
+    rgb[:16] = [30, 120, 50]
+    rgb[-16:] = [30, 120, 50]
+    # Glare off-axis by 6 bins (~14 deg off 180 deg) with strong red neighbors
+    rgb[68 * 8 : 72 * 8] = [40, 120, 50]
+    rgb[64 * 8 : 68 * 8] = rgb[72 * 8 : 76 * 8] = [210, 35, 30]
+    _, pockets_off_axis = _zero_sector(rgb, angle)
+    assert pockets_off_axis != 38
+
+    # Faint opposite metallic tint (excess = 8 < 10) must NOT vote 38.
+    rgb[:] = 0.0
+    rgb[:16] = [30, 62, 42]
+    rgb[-16:] = [30, 62, 42]
+    rgb[74 * 8 : 78 * 8] = [40, 53, 45]
+    rgb[70 * 8 : 74 * 8] = rgb[78 * 8 : 82 * 8] = [210, 35, 30]
+    _, pockets_faint = _zero_sector(rgb, angle)
+    assert pockets_faint != 38
+
+    # 2. Tracker hysteresis: 5 consecutive 38-votes switch to 38; 3 transient 37-votes hold 38;
+    #    8 consecutive 37-votes recover back to 37.
+    outer = EllipseModel(160.0, 90.0, 74.0, 42.0, 0.0)
+    inner = EllipseModel(160.0, 90.0, 52.0, 30.0, 0.0)
+    geom = DualEllipseGeometry(outer, inner, 320, 180, 0.9, "moving_pockets")
+    tracker = RouletteFrameTracker(geom, motion=True)
+
+    def _wheel_img(double_zero: bool, step_i: int) -> Image.Image:
+        yy, xx = np.mgrid[:180, :320]
+        u = (xx - inner.cx) / inner.rx
+        v = (yy - inner.cy) / inner.ry
+        th = np.arctan2(v, u)
+        rr = np.hypot(u, v)
+        ring = (rr >= 0.72) & (rr <= 0.98)
+        arr = np.full((180, 320, 3), 24, dtype=np.uint8)
+        bins = ((th * 38 / math.tau + step_i * 0.2) % 38).astype(int)
+        arr[ring] = (32, 30, 28)
+        # Flank bin 19 (opposite 0) with bright red so double-zero contrast is unambiguous
+        arr[ring & ((bins == 18) | (bins == 20))] = (220, 35, 30)
+        arr[ring & (bins == 0)] = (25, 160, 45)
+        if double_zero:
+            arr[ring & (bins == 19)] = (25, 170, 45)
+        return Image.fromarray(arr)
+
+    # Frame 0 initializes background; frames 1..5 deliver 5 consecutive 38-votes.
+    tracker.observe_frame(0.0, 0, _wheel_img(True, 0))
+    obs_pockets: list[int] = []
+    for k in range(1, 6):
+        obs_pockets.append(tracker.observe_frame(k / 30.0, k, _wheel_img(True, k)).wheel_pockets)
+    assert obs_pockets[:4] == [37, 37, 37, 37]
+    assert obs_pockets[4] == 38
+
+    # 3 transient single-zero frames stay latched at 38
+    for k in range(6, 9):
+        assert tracker.observe_frame(k / 30.0, k, _wheel_img(False, k)).wheel_pockets == 38
+
+    # 5 more consecutive single-zero frames (total 8) cleanly recover to 37
+    recovered = [tracker.observe_frame(k / 30.0, k, _wheel_img(False, k)).wheel_pockets for k in range(9, 14)]
+    assert recovered[-1] == 37
+
+    # 3. Pre-lock RouletteSimulator switches 37 -> 38 -> 37 reversibly
+    sim = RouletteSimulator()
+    sim.step(FrameObservation(t=0.1, frame_index=1, wheel_pockets=38))
+    assert sim.wheel == AMERICAN_WHEEL
+    sim.step(FrameObservation(t=0.2, frame_index=2, wheel_pockets=37))
+    assert sim.wheel == EUROPEAN_WHEEL
+
+
+def test_post_lock_scene_cut_preserves_locked_report_geometry():
+    decoded, truth = generate_synthetic_spin(angle_preset="overhead_90", seed=77, bounce_std_override=0.5)
+    params = RouletteParams(bounce_std_pockets=0.5, lock_lead_s=4.0, mc_rollouts=128)
+    clean_pipe = VideoPredictionPipeline(simulator=RouletteSimulator(params), tracker_mode="classic")
+    clean_rep, _ = clean_pipe.run_decoded(decoded, actual_outcome_hint=str(truth.actual_pocket))
+    assert clean_rep.locked_prediction is not None
+    lock_idx = clean_rep.locked_prediction.frame_index
+
+    # Replace frames well AFTER lock with an abrupt bright solid-color camera cut (betting table cutaway)
+    cut_start = min(len(decoded.frames) - 15, lock_idx + 12)
+    assert cut_start > lock_idx
+    cut_img = Image.new("RGB", (decoded.meta.width, decoded.meta.height), (225, 225, 225))
+    mutated_frames = [(t, cut_img if i >= cut_start else img) for i, (t, img) in enumerate(decoded.frames)]
+    from dataclasses import replace
+
+    mutated = replace(decoded, frames=mutated_frames)
+    cut_pipe = VideoPredictionPipeline(simulator=RouletteSimulator(params), tracker_mode="classic")
+    cut_rep, _ = cut_pipe.run_decoded(mutated, actual_outcome_hint=str(truth.actual_pocket))
+    assert cut_rep.locked_prediction is not None
+    assert len(cut_rep.scene_cuts) >= 1
+    # Locked geometry must survive the post-lock scene cut unchanged
+    assert cut_rep.geometry["method"] == clean_rep.geometry["method"]
+    assert cut_rep.geometry["outer_track"]["cx"] == pytest.approx(clean_rep.geometry["outer_track"]["cx"])
+    assert cut_rep.geometry["outer_track"]["rx"] == pytest.approx(clean_rep.geometry["outer_track"]["rx"])
+
+
+def test_high_speed_visual_trajectory_subdivides_smoothly_without_center_chords():
+    from reflexdive.sim.base import FrameObservation
+    from reflexdive.sim.roulette import angle_diff
+
+    params = RouletteParams(c0=0.40, c1=0.012, omega_drop=2.40, lock_lead_s=4.0, mc_rollouts=64)
+    sim = RouletteSimulator(params, allow_online_fitting=False)
+    v0 = 11.5  # Very high speed (~1.8 rev/s, >30 rad travel over 4.5s)
+    snap = None
+    for i in range(25):
+        t = i / 20.0
+        dist, _ = ball_travel_and_speed(v0, params.c0, params.c1, t)
+        snap = sim.step(
+            FrameObservation(
+                t=t,
+                frame_index=i,
+                ball_angle=dist % math.tau,
+                ball_radius_norm=0.95,
+                ball_confidence=1.0,
+                rotor_angle=(-1.2 * t) % math.tau,
+                rotor_confidence=1.0,
+            )
+        )
+    assert snap is not None
+    assert len(snap.predicted_path_angles) >= 15
+    assert snap.predicted_drop_angle_rad is not None
+    step_deltas = [
+        abs(angle_diff(snap.predicted_path_angles[k + 1], snap.predicted_path_angles[k]))
+        for k in range(len(snap.predicted_path_angles) - 1)
+    ]
+    assert max(step_deltas) <= 0.26  # <= ~15 deg per segment -> zero straight chords across wheel center
+    assert sum(step_deltas) <= 1.5 * math.tau + 1e-3

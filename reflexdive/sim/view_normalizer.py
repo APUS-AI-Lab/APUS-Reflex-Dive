@@ -632,7 +632,14 @@ def _zero_sector(rgb: Any, angles: Any) -> tuple[Any, int]:
     second = int(np.argmax(np.where(distance > 8, mass, -1)))
     share = mass[first] / weights.sum()
     ratio = mass[second] / mass[first]
-    if distance[second] >= bins // 2 - 8 and ratio >= 0.08 and share * (1 + ratio) >= 0.62:
+    if (
+        distance[second] >= bins // 2 - 4
+        and ratio >= 0.10
+        and share * (1 + ratio) >= 0.62
+        and np.count_nonzero(near(first)) >= 3
+        and np.count_nonzero(near(second)) >= 3
+        and float(np.median(excess[near(second)])) >= 10.0
+    ):
         reds = support(np.maximum(0, red - np.maximum(green, blue) - 25))
 
         def neighbors(i: int) -> float:
@@ -688,6 +695,8 @@ class RouletteFrameTracker:
         self._ball_omega_est: float | None = None
         self._last_rotor_theta: float | None = None
         self._double_votes = 0
+        self._single_votes = 0
+        self._wheel_pockets = 37
         self._last_rotor_t: float | None = None
         self._rotor_omega_est: float | None = None
         self._coreml_ball_arc_pts: list[tuple[float, float]] = []
@@ -704,6 +713,8 @@ class RouletteFrameTracker:
         self._last_ball_theta = None
         self._last_rotor_theta = None
         self._double_votes = 0
+        self._single_votes = 0
+        self._wheel_pockets = 37
         self._coreml_ball_arc_pts.clear()
         self._coreml_zero_arc_pts.clear()
         self._coreml_outer_refined = False
@@ -1428,12 +1439,25 @@ class RouletteFrameTracker:
         if self.motion:
             ring = (rn_i >= 0.65) & (rn_i <= 1.05)
             selected, layout = _zero_sector(rgb[ring], th_i[ring])
-            if layout == 38:
-                self._double_votes = min(4, self._double_votes + 1)
-            elif layout == 37 and self._double_votes < 4:
-                self._double_votes = 0
-            # 连续确认双零后，不把单独出现的 00 当成 0。
-            wheel_pockets = 38 if self._double_votes == 4 else 37
+            if self._wheel_pockets == 37:
+                if layout == 38:
+                    self._double_votes += 1
+                    self._single_votes = 0
+                    if self._double_votes >= 5:
+                        self._wheel_pockets = 38
+                elif layout == 37:
+                    self._double_votes = 0
+            else:
+                if layout == 38:
+                    self._single_votes = 0
+                elif layout == 37:
+                    self._single_votes += 1
+                    if self._single_votes >= 8:
+                        self._wheel_pockets = 37
+                        self._double_votes = 0
+                        self._single_votes = 0
+            # 连续确认双零后，短暂单见 00 不回退；持续稳定单零帧则允许从误判恢复。
+            wheel_pockets = self._wheel_pockets
             green_mask = np.zeros_like(ring)
             if layout == wheel_pockets:
                 green_mask[ring] = selected

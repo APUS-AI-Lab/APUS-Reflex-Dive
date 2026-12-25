@@ -323,6 +323,7 @@ class VideoPredictionPipeline:
         last_reflex_gate_t = -1e9
         cached_reflex_prob: float | None = None
         last_geom = geom
+        locked_geom: DualEllipseGeometry | None = None
         last_auto_recal_idx = 0
 
         for idx, (t, img) in enumerate(frames):
@@ -379,6 +380,8 @@ class VideoPredictionPipeline:
                         )
                     recal_buffer = []
                     if last_snap is not None:
+                        if locked_geom is None and self.simulator.locked_snapshot() is not None:
+                            locked_geom = last_geom
                         timeline.append(last_snap)
                         continue
                 timeline.append(
@@ -419,6 +422,8 @@ class VideoPredictionPipeline:
                 snap = tentative
             else:
                 snap = self.simulator.step(obs)
+            if locked_geom is None and self.simulator.locked_snapshot() is not None:
+                locked_geom = last_geom
             timeline.append(snap)
 
         locked: LockSnapshot | None = self.simulator.locked_snapshot()
@@ -475,7 +480,7 @@ class VideoPredictionPipeline:
             width=video.meta.width,
             height=video.meta.height,
             has_audio=video.meta.has_audio,
-            geometry=last_geom.to_dict(),
+            geometry=(locked_geom or last_geom).to_dict(),
             scene_cuts=scene_cuts,
             locked_prediction=locked,
             actual_outcome=actual_outcome,
