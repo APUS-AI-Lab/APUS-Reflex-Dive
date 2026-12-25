@@ -107,14 +107,25 @@ APUS Reflex 4 是一款面向本地部署的 **35B-A3B 稀疏 MoE** 决策模型
 在 AutomationBench 1.5（公开 30/30 题，同机同口径 QSA）上，APUS Reflex 通过率为 **90.00%（27/30）**、avg_score **98.50%**；相比之下 [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) 为 **80.0%（24/30）** 与 **95.25%**。Qwen4 官方 Model Card 海报（`score.png`）上的 AutomationBench-AA **57.9%** 引自 Artificial Analysis，包含未开源的 AA 私有评测集，与上述公开 30 题集不直接可比。完整评测与权重见 [APUS AI Lab Hugging Face 组织主页](https://huggingface.co/apus-ailab)。
 
 ```bash
+# 1. 下载权重并启动 /v1/systemone 服务（默认监听 8000 端口）
 hf download apus-ailab/APUS-Reflex4-Loop --local-dir APUS-Reflex4-Loop
-# 或：hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
-# 或：ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+export APUS_TOKEN="replace-with-your-secret-token"
+./scripts/serve_vllm.sh --model-dir ./APUS-Reflex4-Loop
+# 或无循环 vLLM（APUS-Reflex2.1，支持 Docker 或现有 CUDA 环境）：
+#   hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
+#   ./scripts/serve_vllm.sh --model-dir ./APUS-Reflex2.1 --docker   # 本地 CUDA 环境可去掉 --docker
+# 若服务部署在远端 GPU 主机，可通过 SSH 隧道转发 8000 端口：
+#   REFLEX_SSH_HOST=root@<gpu-host> ./scripts/tunnel.sh
 
-# 将 Dive 指向该端点
+# 2. 将 Dive 指向该 /v1/systemone 端点
 rdive config use remote
 rdive config set --remote-protocol apus --remote-url http://127.0.0.1:8000 \
   --remote-model APUS-Reflex-2.1-Loop --remote-key "$APUS_TOKEN"
+# （若启动 APUS-Reflex2.1，请将 --remote-model 改为 APUS-Reflex2.1）
+
+# 或通过 Ollama 本地运行 GGUF（走独立的 ollama 后端）：
+ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+rdive config use ollama
 ```
 
 端点与 `passes` / `tau_loop` 参数详见 [APUS-Reflex4-Loop 模型卡](https://huggingface.co/apus-ailab/APUS-Reflex4-Loop) 与 [APUS-Reflex2.1 模型卡](https://huggingface.co/apus-ailab/APUS-Reflex2.1)。

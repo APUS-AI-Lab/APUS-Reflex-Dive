@@ -120,9 +120,77 @@ def test_unrecognized_flags_do_not_build_or_sign(isolated):
     assert result.returncode != 0 and "Usage" in result.stderr
 
 
-@pytest.mark.parametrize("name", ["install.sh", "build_dmg.sh", "build_pkg.sh"])
+@pytest.mark.parametrize("name", ["install.sh", "build_dmg.sh", "build_pkg.sh", "serve_vllm.sh", "tunnel.sh"])
 def test_system_bash_can_parse_scripts(name):
     subprocess.run(["/bin/bash", "-n", str(ROOT / "scripts" / name)], check=True)
+
+
+def test_serve_vllm_script_detects_loop_and_vllm_snapshots_in_dry_run(tmp_path):
+    script = ROOT / "scripts" / "serve_vllm.sh"
+    assert script.is_file() and script.stat().st_mode & 0o111
+
+    # 1. Loop snapshot requires APUS_TOKEN and runs deploy.sh on port 8000.
+    loop_dir = tmp_path / "APUS-Reflex4-Loop"
+    loop_dir.mkdir()
+    (loop_dir / "loop_config.json").write_text("{}")
+    (loop_dir / "deploy.sh").write_text("#!/usr/bin/env bash\nexit 0\n")
+
+    no_tok = subprocess.run(
+        ["/bin/bash", str(script), "--model-dir", str(loop_dir), "--dry-run"],
+        env={"PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert no_tok.returncode != 0 and "APUS_TOKEN" in no_tok.stderr
+
+    ok_loop = subprocess.run(
+        ["/bin/bash", str(script), "--model-dir", str(loop_dir), "--dry-run"],
+        env={"PATH": "/usr/bin:/bin", "APUS_TOKEN": "tok-test"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert ok_loop.returncode == 0, ok_loop.stderr
+    assert "PORT=8000 bash deploy.sh" in ok_loop.stdout
+
+    # 2. vLLM snapshot supports both local CUDA deploy.sh and Docker mode.
+    vllm_dir = tmp_path / "APUS-Reflex2.1"
+    (vllm_dir / "third_party" / "vllm").mkdir(parents=True)
+    (vllm_dir / "third_party" / "vllm" / "install_backport.py").write_text("")
+    (vllm_dir / "deploy.sh").write_text("#!/usr/bin/env bash\nexit 0\n")
+    (vllm_dir / "Dockerfile").write_text("FROM scratch\n")
+
+    ok_vllm = subprocess.run(
+        [
+            "/bin/bash",
+            str(script),
+            "--model-dir",
+            str(vllm_dir),
+            "--apply-backport",
+            "--port",
+            "8100",
+            "--dry-run",
+        ],
+        env={"PATH": "/usr/bin:/bin", "PYTHON_BIN": "/opt/venv/bin/python"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert ok_vllm.returncode == 0, ok_vllm.stderr
+    assert "install_backport.py --apply" in ok_vllm.stdout
+    assert "bash deploy.sh --host 127.0.0.1 --port 8100 --gpu-memory-utilization 0.85" in ok_vllm.stdout
+
+    ok_docker = subprocess.run(
+        ["/bin/bash", str(script), "--model-dir", str(vllm_dir), "--docker", "--dry-run"],
+        env={"PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert ok_docker.returncode == 0, ok_docker.stderr
+    assert "docker build -t apus-reflex21" in ok_docker.stdout
+    assert "-p 127.0.0.1:8000:8000" in ok_docker.stdout
 
 
 def test_bundle_upgrade_copies_new_source_without_merging_or_losing_existing_data(isolated):

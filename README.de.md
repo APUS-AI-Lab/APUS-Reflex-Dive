@@ -107,14 +107,25 @@ APUS Reflex 4 ist ein lokal einsetzbares **35B-A3B Sparse MoE** mit **Loop Trans
 Auf AutomationBench 1.5 (öffentlich 30/30, QSA auf derselben Maschine) erreicht APUS Reflex **90,00 % Bestehensquote (27/30)** mit **98,50 % avg_score**, gegenüber **80,0 % (24/30)** und **95,25 %** für [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B). Das offizielle Model-Card-Poster von Qwen4 (`score.png`) nennt AutomationBench-AA **57,9 %** von Artificial Analysis, das ein unveröffentlichtes privates Evaluationsset enthält und nicht direkt mit den öffentlichen 30-Fragen-Zahlen vergleichbar ist. Vollständige Benchmarks und Gewichte stehen auf der [Hugging-Face-Organisation von APUS AI Lab](https://huggingface.co/apus-ailab).
 
 ```bash
+# 1. Checkpoint herunterladen und den /v1/systemone-Server starten (Port 8000)
 hf download apus-ailab/APUS-Reflex4-Loop --local-dir APUS-Reflex4-Loop
-# oder: hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
-# oder: ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+export APUS_TOKEN="replace-with-your-secret-token"
+./scripts/serve_vllm.sh --model-dir ./APUS-Reflex4-Loop
+# Oder Non-Loop-vLLM (APUS-Reflex2.1, per Docker oder bestehender CUDA-Umgebung):
+#   hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
+#   ./scripts/serve_vllm.sh --model-dir ./APUS-Reflex2.1 --docker   # ohne --docker im CUDA-venv
+# Bei entferntem GPU-Server Port 8000 per SSH weiterleiten:
+#   REFLEX_SSH_HOST=root@<gpu-host> ./scripts/tunnel.sh
 
-# Dive auf den lokalen Endpunkt zeigen lassen
+# 2. Dive auf den /v1/systemone-Endpunkt zeigen lassen
 rdive config use remote
 rdive config set --remote-protocol apus --remote-url http://127.0.0.1:8000 \
   --remote-model APUS-Reflex-2.1-Loop --remote-key "$APUS_TOKEN"
+# (Bei APUS-Reflex2.1 bitte --remote-model APUS-Reflex2.1 verwenden)
+
+# Oder das quantisierte GGUF lokal mit Ollama ausführen (separates `ollama`-Backend):
+ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+rdive config use ollama
 ```
 
 Endpunktdetails und `passes` / `tau_loop`-Optionen stehen in den Model Cards [APUS-Reflex4-Loop](https://huggingface.co/apus-ailab/APUS-Reflex4-Loop) und [APUS-Reflex2.1](https://huggingface.co/apus-ailab/APUS-Reflex2.1).

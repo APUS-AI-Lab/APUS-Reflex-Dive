@@ -107,14 +107,25 @@ APUS Reflex 4는 로컬 배포 가능한 **35B-A3B 희소 MoE**로, **Loop Trans
 AutomationBench 1.5(공개 30/30 문항, 동일 머신 동일 기준 QSA)에서 APUS Reflex는 통과율 **90.00%(27/30)**, avg_score **98.50%**를 기록하며 [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)의 **80.0%(24/30)**, **95.25%**를 앞섭니다. Qwen4 공식 Model Card 포스터(`score.png`)의 AutomationBench-AA **57.9%**는 Artificial Analysis의 비공개 평가 세트를 포함한 수치로, 위 공개 30문항 세트와 직접 비교할 수 없습니다. 전체 벤치마크와 가중치는 [APUS AI Lab Hugging Face 조직 페이지](https://huggingface.co/apus-ailab)에 있습니다.
 
 ```bash
+# 1. 체크포인트를 다운로드하고 /v1/systemone 서버 실행(기본 포트 8000)
 hf download apus-ailab/APUS-Reflex4-Loop --local-dir APUS-Reflex4-Loop
-# 또는: hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
-# 또는: ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+export APUS_TOKEN="replace-with-your-secret-token"
+./scripts/serve_vllm.sh --model-dir ./APUS-Reflex4-Loop
+# 또는 비루프 vLLM(APUS-Reflex2.1, Docker 또는 기존 CUDA 환경):
+#   hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
+#   ./scripts/serve_vllm.sh --model-dir ./APUS-Reflex2.1 --docker   # CUDA venv에서는 --docker 생략
+# 원격 GPU 서버인 경우 SSH 터널로 8000 포트 포워딩:
+#   REFLEX_SSH_HOST=root@<gpu-host> ./scripts/tunnel.sh
 
-# Dive를 해당 엔드포인트로 지정
+# 2. Dive를 /v1/systemone 엔드포인트로 지정
 rdive config use remote
 rdive config set --remote-protocol apus --remote-url http://127.0.0.1:8000 \
   --remote-model APUS-Reflex-2.1-Loop --remote-key "$APUS_TOKEN"
+# (APUS-Reflex2.1 실행 시 --remote-model APUS-Reflex2.1 사용)
+
+# 또는 Ollama로 로컬 GGUF 실행(독립된 ollama 백엔드):
+ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+rdive config use ollama
 ```
 
 엔드포인트와 `passes` / `tau_loop` 옵션은 [APUS-Reflex4-Loop](https://huggingface.co/apus-ailab/APUS-Reflex4-Loop) 및 [APUS-Reflex2.1](https://huggingface.co/apus-ailab/APUS-Reflex2.1) 모델 카드를 참고하세요.

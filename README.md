@@ -141,14 +141,25 @@ Full benchmarks and weights are on the
 [APUS AI Lab Hugging Face organization](https://huggingface.co/apus-ailab).
 
 ```bash
+# 1. Download a checkpoint and start the /v1/systemone server (port 8000)
 hf download apus-ailab/APUS-Reflex4-Loop --local-dir APUS-Reflex4-Loop
-# or: hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
-# or: ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+export APUS_TOKEN="replace-with-your-secret-token"
+./scripts/serve_vllm.sh --model-dir ./APUS-Reflex4-Loop
+# Or non-loop vLLM (APUS-Reflex2.1, Docker or existing CUDA env):
+#   hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
+#   ./scripts/serve_vllm.sh --model-dir ./APUS-Reflex2.1 --docker   # or drop --docker in a CUDA venv
+# If the GPU server runs remotely, forward port 8000 via SSH:
+#   REFLEX_SSH_HOST=root@<gpu-host> ./scripts/tunnel.sh
 
-# Point Dive at the local endpoint
+# 2. Point Dive at the /v1/systemone endpoint
 rdive config use remote
 rdive config set --remote-protocol apus --remote-url http://127.0.0.1:8000 \
   --remote-model APUS-Reflex-2.1-Loop --remote-key "$APUS_TOKEN"
+# (Use --remote-model APUS-Reflex2.1 when serving APUS-Reflex2.1)
+
+# Or run the quantized GGUF locally via Ollama (separate `ollama` backend):
+ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+rdive config use ollama
 ```
 
 Endpoint details and `passes` / `tau_loop` options are in the

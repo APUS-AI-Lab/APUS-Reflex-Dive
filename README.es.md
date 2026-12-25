@@ -107,14 +107,25 @@ APUS Reflex 4 es un **MoE disperso 35B-A3B** desplegable en local, con **Loop Tr
 En AutomationBench 1.5 (30/30 público, QSA en la misma máquina), APUS Reflex obtiene **90,00 % de aprobados (27/30)** con **98,50 % avg_score**, frente a **80,0 % (24/30)** y **95,25 %** de [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B). El póster oficial del Model Card de Qwen4 (`score.png`) indica AutomationBench-AA **57,9 %** de Artificial Analysis, que incluye un conjunto privado no publicado y no es directamente comparable con las cifras públicas de 30 preguntas. Los benchmarks completos y los pesos están en la [organización de Hugging Face de APUS AI Lab](https://huggingface.co/apus-ailab).
 
 ```bash
+# 1. Descargar un checkpoint e iniciar el servidor /v1/systemone (puerto 8000)
 hf download apus-ailab/APUS-Reflex4-Loop --local-dir APUS-Reflex4-Loop
-# o: hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
-# o: ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+export APUS_TOKEN="replace-with-your-secret-token"
+./scripts/serve_vllm.sh --model-dir ./APUS-Reflex4-Loop
+# O vLLM sin bucle (APUS-Reflex2.1, con Docker o entorno CUDA existente):
+#   hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
+#   ./scripts/serve_vllm.sh --model-dir ./APUS-Reflex2.1 --docker   # sin --docker en un venv CUDA
+# Si el servidor GPU es remoto, reenviar el puerto 8000 por SSH:
+#   REFLEX_SSH_HOST=root@<gpu-host> ./scripts/tunnel.sh
 
-# Apuntar Dive al endpoint local
+# 2. Apuntar Dive al endpoint /v1/systemone
 rdive config use remote
 rdive config set --remote-protocol apus --remote-url http://127.0.0.1:8000 \
   --remote-model APUS-Reflex-2.1-Loop --remote-key "$APUS_TOKEN"
+# (Use --remote-model APUS-Reflex2.1 al servir APUS-Reflex2.1)
+
+# O ejecutar el GGUF localmente con Ollama (backend `ollama` independiente):
+ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+rdive config use ollama
 ```
 
 Los detalles del endpoint y las opciones `passes` / `tau_loop` están en las model cards [APUS-Reflex4-Loop](https://huggingface.co/apus-ailab/APUS-Reflex4-Loop) y [APUS-Reflex2.1](https://huggingface.co/apus-ailab/APUS-Reflex2.1).

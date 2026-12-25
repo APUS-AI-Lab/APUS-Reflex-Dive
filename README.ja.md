@@ -107,14 +107,25 @@ APUS Reflex 4 はローカル展開可能な **35B-A3B スパース MoE** で、
 AutomationBench 1.5（公開 30/30 問、同一マシン同一基準 QSA）では、APUS Reflex は **90.00%（27/30）**、avg_score **98.50%** を記録し、[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) の **80.0%（24/30）**、**95.25%** を上回ります。Qwen4 公式 Model Card ポスター（`score.png`）の AutomationBench-AA **57.9%** は Artificial Analysis の非公開プライベート評価セットを含む数値で、上記公開 30 問セットとは直接比較できません。完全なベンチマークと重みは [APUS AI Lab Hugging Face 組織ページ](https://huggingface.co/apus-ailab) にあります。
 
 ```bash
+# 1. チェックポイントを取得し、/v1/systemone サーバーを起動（既定ポート 8000）
 hf download apus-ailab/APUS-Reflex4-Loop --local-dir APUS-Reflex4-Loop
-# または: hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
-# または: ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+export APUS_TOKEN="replace-with-your-secret-token"
+./scripts/serve_vllm.sh --model-dir ./APUS-Reflex4-Loop
+# または非ループ vLLM（APUS-Reflex2.1、Docker または既存 CUDA 環境）：
+#   hf download apus-ailab/APUS-Reflex2.1 --local-dir APUS-Reflex2.1
+#   ./scripts/serve_vllm.sh --model-dir ./APUS-Reflex2.1 --docker   # CUDA venv では --docker を省略
+# リモート GPU サーバーの場合は SSH トンネルで 8000 を転送：
+#   REFLEX_SSH_HOST=root@<gpu-host> ./scripts/tunnel.sh
 
-# Dive をそのエンドポイントに向ける
+# 2. Dive を /v1/systemone エンドポイントに向ける
 rdive config use remote
 rdive config set --remote-protocol apus --remote-url http://127.0.0.1:8000 \
   --remote-model APUS-Reflex-2.1-Loop --remote-key "$APUS_TOKEN"
+# （APUS-Reflex2.1 の場合は --remote-model APUS-Reflex2.1 を指定）
+
+# または Ollama でローカル GGUF を実行（独立した ollama バックエンド）：
+ollama run hf.co/apus-ailab/APUS-Reflex-35B-A3B-GGUF:Q8_0 --think=false
+rdive config use ollama
 ```
 
 エンドポイントと `passes` / `tau_loop` の詳細は [APUS-Reflex4-Loop](https://huggingface.co/apus-ailab/APUS-Reflex4-Loop) と [APUS-Reflex2.1](https://huggingface.co/apus-ailab/APUS-Reflex2.1) のモデルカードにあります。
